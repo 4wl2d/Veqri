@@ -19,13 +19,15 @@ Version negotiation uses major `1`, minor `0`, and a capability list. Every auth
 - `/healthz`, `/readyz`: unauthenticated minimal health containing the canonical `version`, `commit`, and `build_time`; `/healthz` also reports protocol version and uptime. `/metrics` is administrator-only.
 - `/v1/pairings`: admin pairing creation. `/v1/pairing/claim` and `/v1/pairings/claim` are public one-time claim aliases with shared rolling limits of five admitted attempts per peer IPv4 address or IPv6 `/64`, and thirty globally per minute. Android includes `retain_transcript`; consuming the code, creating the device, and storing that device privacy default are one transaction, so the HTTP 201 response acknowledges all three.
 - `/v1/devices/self/credential-rotation/*`: device-authenticated two-phase credential rotation.
-- `/v1/ask`: administrator or paired-owner requests. `/v1/events` is administrator-only because it assigns local trust.
+- `/v1/ask`: administrator or paired-owner requests. The body may include explicit `project_id`, `preset_id`, and `agent_ids`; otherwise trusted text may use a configured project alias or command-preset prefix. `/v1/events` is administrator-only because it assigns local trust.
+- `/v1/projects`, `/v1/projects/{id}`, `/v1/command-presets`, `/v1/command-presets/{id}`: administrator-only durable routing configuration. Project roots are canonical directories confined to `VEQRI_WORKSPACES`; updates use the last observed positive `version` and reject stale writes.
+- `/v1/routing/preview`: administrator-only resolution preview for a text request and optional structured IDs. It validates the resulting registered agents without creating a task.
 - `/v1/tasks`, `/v1/tasks/{id}/priority`, `/v1/tasks/{id}/dismiss`, `/v1/approvals`: administrator or paired-owner durable task and approval control. Priority is bounded to `-100..100`; dismissal hides only terminal tasks from default lists and does not delete their correlated audit history. Cancel, retry, priority, and dismissal changes commit with their actor audit entry.
 - `/v1/tools/shell`, `/v1/devices`, `/v1/audit`, `/v1/diagnostics`: administrator-only low-level and operational surfaces.
 - `/v1/voice/calls`: administrator-only call creation. Existing session control is available to the administrator and its target device.
 - `/v1/connectors/*`, `/v1/webhooks/*`: verified ingress and simulators.
 - `/v1/device/events`: Android command/event WebSocket.
-- `/api/v1/desktop/*`: desktop snapshot/actions/event contract.
+- `/api/v1/desktop/*`: desktop snapshot/actions/event contract. Snapshots include projects and command presets; `project.save` and `command_preset.save` actions create or optimistically update them.
 
 Bearer credentials are never accepted in URL queries. Browser WebSockets send a base64url token through `veqri.auth.<token>` as a secondary subprotocol. Android sends its bearer header and claimed device ID; Core verifies they match.
 

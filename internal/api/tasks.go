@@ -13,6 +13,7 @@ import (
 	"github.com/veqri/veqri/core/events"
 	"github.com/veqri/veqri/core/observability"
 	"github.com/veqri/veqri/core/persistence"
+	"github.com/veqri/veqri/core/routing"
 	"github.com/veqri/veqri/core/tasks"
 	"github.com/veqri/veqri/internal/auth"
 	"github.com/veqri/veqri/internal/ids"
@@ -24,6 +25,8 @@ type AskRequest struct {
 	ConversationKey  string   `json:"conversation_key,omitempty"`
 	IdempotencyKey   string   `json:"idempotency_key,omitempty"`
 	AgentIDs         []string `json:"agent_ids,omitempty"`
+	ProjectID        string   `json:"project_id,omitempty"`
+	PresetID         string   `json:"preset_id,omitempty"`
 	RetainTranscript *bool    `json:"retain_transcript,omitempty"`
 }
 
@@ -34,6 +37,9 @@ type askContext struct {
 	Trust       events.TrustLevel
 	ReplyTarget events.ReplyTarget
 	OccurredAt  time.Time
+	// FrozenRouting is populated only when recovering an already accepted
+	// event. It prevents later project/preset edits from changing pending work.
+	FrozenRouting *routing.Resolution
 }
 
 func (s *Server) handleAsk(writer http.ResponseWriter, request *http.Request) {
@@ -72,31 +78,21 @@ func (s *Server) submitAsk(ctx context.Context, input askContext) (tasks.Task, b
 	if text == "" || len(text) > 100_000 {
 		return tasks.Task{}, false, errors.New("text must contain 1 to 100000 characters")
 	}
+	input.Request.Text = text
 	if input.Request.ConversationKey == "" {
 		return tasks.Task{}, false, errors.New("conversation_key is required")
 	}
 	if input.Source.ConnectorID != "" && s.policy.ConnectorDisabled(input.Source.ConnectorID) {
 		return tasks.Task{}, false, errors.New("connector kill switch is active")
 	}
-	agentIDs := input.Request.AgentIDs
-	if len(agentIDs) == 0 {
-		agentIDs = []string{"builtin.general"}
+	resolution, err := s.resolutionForAsk(ctx, input, text)
+	if err != nil {
+		return tasks.Task{}, false, err
 	}
-	if len(agentIDs) > 8 {
-		return tasks.Task{}, false, errors.New("at most eight agents may be delegated in one request")
+	if err := s.validateResolvedAgents(resolution.AgentIDs); err != nil {
+		return tasks.Task{}, false, err
 	}
-	available := make(map[string]bool)
-	for _, definition := range s.registry.Definitions() {
-		available[definition.ID] = true
-	}
-	for _, agentID := range agentIDs {
-		if !available[agentID] {
-			return tasks.Task{}, false, errors.New("requested agent is not registered: " + agentID)
-		}
-		if s.policy.AgentDisabled(agentID) {
-			return tasks.Task{}, false, errors.New("requested agent kill switch is active: " + agentID)
-		}
-	}
+	agentIDs := resolution.AgentIDs
 	now := input.OccurredAt
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -111,7 +107,7 @@ func (s *Server) submitAsk(ctx context.Context, input askContext) (tasks.Task, b
 	if input.Request.RetainTranscript != nil {
 		retainTranscript = *input.Request.RetainTranscript
 	}
-	payload, _ := json.Marshal(map[string]any{"text": text})
+	payload, _ := json.Marshal(map[string]any{"text": text, "routing": resolution})
 	if !retainTranscript {
 		payload = json.RawMessage(`{"retention":"disabled"}`)
 	}
@@ -133,11 +129,15 @@ func (s *Server) submitAsk(ctx context.Context, input askContext) (tasks.Task, b
 	turn := conversation.Turn{ID: "turn:user:" + eventID, ConversationID: conversationRecord.ID,
 		Role: conversation.RoleUser, Text: text, Final: true, CorrelationID: correlationID, CreatedAt: now}
 	taskPayload, _ := json.Marshal(map[string]any{
-		"text": text, "source": input.Source, "reply_target": input.ReplyTarget,
+		"text": resolution.RenderedPrompt, "user_text": resolution.UserText,
+		"source": input.Source, "reply_target": input.ReplyTarget, "routing": resolution,
 	})
 	rootID := ids.New()
 	rootAgent := agentIDs[0]
-	rootTaskType := "dialog"
+	rootTaskType := resolution.TaskType
+	if rootTaskType == "" {
+		rootTaskType = routing.DefaultTaskType
+	}
 	if len(agentIDs) > 1 {
 		rootAgent = "builtin.synthesizer"
 		rootTaskType = "synthesis"
@@ -178,7 +178,11 @@ func (s *Server) submitAsk(ctx context.Context, input askContext) (tasks.Task, b
 			ID: ids.New(), OccurredAt: time.Now().UTC(), ActorKind: input.Source.Kind,
 			ActorID: input.Actor.ID, Action: "ingress.accepted", ResourceKind: "event",
 			ResourceID: event.ID, Decision: "ALLOW",
-			Details:     mustJSON(map[string]any{"event_type": event.Type, "connector_id": input.Source.ConnectorID}),
+			Details: mustJSON(map[string]any{
+				"event_type": event.Type, "connector_id": input.Source.ConnectorID,
+				"project_id": resolution.ProjectID, "preset_id": resolution.PresetID,
+				"agent_ids": resolution.AgentIDs, "skill_ids": resolution.SkillIDs,
+			}),
 			ConnectorID: input.Source.ConnectorID,
 		},
 	})
@@ -209,7 +213,8 @@ func (s *Server) recoverPendingEvents(ctx context.Context) {
 			continue
 		}
 		var payload struct {
-			Text string `json:"text"`
+			Text    string              `json:"text"`
+			Routing *routing.Resolution `json:"routing,omitempty"`
 		}
 		if json.Unmarshal(event.Payload, &payload) != nil || strings.TrimSpace(payload.Text) == "" {
 			_ = s.store.MarkEventProcessed(ctx, event.ID, errors.New("pending event has no recoverable text"))
@@ -220,6 +225,7 @@ func (s *Server) recoverPendingEvents(ctx context.Context) {
 				IdempotencyKey: event.IdempotencyKey},
 			Source: event.Source, Actor: event.Actor, Trust: event.TrustLevel,
 			ReplyTarget: event.ReplyTarget, OccurredAt: event.OccurredAt,
+			FrozenRouting: payload.Routing,
 		})
 		if submitErr != nil {
 			s.logger.Error("recover pending ingress event", "event_id", event.ID, "error", submitErr)

@@ -80,6 +80,18 @@ describe("authenticated HTTP gateway", () => {
     await expect(gateway.loadSnapshot()).rejects.toMatchObject({ kind: "protocol" });
   });
 
+  it("accepts older protocol-v1 snapshots without additive routing collections", async () => {
+    const older: Record<string, unknown> = { ...createMockSnapshot() };
+    delete older.projects;
+    delete older.command_presets;
+    const gateway = new AuthenticatedHttpGateway({
+      config: { mode: "live", api_base_url: "http://127.0.0.1:7342", auth_token: "secret" },
+      fetchImplementation: vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(older), { status: 200 })),
+    });
+
+    await expect(gateway.loadSnapshot()).resolves.toMatchObject({ projects: [], command_presets: [] });
+  });
+
   it("rejects snapshots without canonical Core build metadata", async () => {
     const malformed = createMockSnapshot() as unknown as Record<string, unknown>;
     const core = malformed.core as Record<string, unknown>;

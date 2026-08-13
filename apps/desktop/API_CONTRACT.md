@@ -30,6 +30,8 @@ interface DesktopSnapshot {
   approvals: Approval[];
   connectors: Connector[];
   providers: Provider[];
+  projects: Project[];
+  command_presets: CommandPreset[];
   audit_entries: AuditEntry[];
   diagnostics: Diagnostics;
   settings: DesktopSettings;
@@ -37,6 +39,8 @@ interface DesktopSnapshot {
 ```
 
 Every nested field is required except values explicitly typed as `null` or optional in [`src/api/types.ts`](src/api/types.ts). [`src/data/mockSnapshot.ts`](src/data/mockSnapshot.ts) is a complete deterministic protocol-v1 example payload.
+
+`Project` registers a durable local workspace (`root_path`), spoken aliases, default agent and skill IDs, and an optional prompt prefix. `CommandPreset` maps one or more normalized voice phrases to an optional project plus explicit agent/skill overrides and a prompt template; an empty `project_id` supports app- or skill-only commands. Both records carry an integer `version` for optimistic updates. A command prompt template must contain `{{prompt}}`; Core may also expand `{{project}}`, `{{workspace}}`, and `{{skills}}`.
 
 ## Actions
 
@@ -69,10 +73,14 @@ type DesktopAction =
   | { type: "connector.kill_switch.set"; connector_id: string; enabled: boolean }
   | { type: "agent.kill_switch.set"; agent_id: string; enabled: boolean }
   | { type: "core.emergency_stop.set"; enabled: boolean }
+  | { type: "project.save"; project: ProjectDraft }
+  | { type: "command_preset.save"; preset: CommandPresetDraft }
   | { type: "settings.update"; patch: Partial<DesktopSettings> }
   | { type: "backup.create" }
   | { type: "diagnostics.export"; redact: boolean };
 ```
+
+For each save action, omit `id` and `version` to create a record. To update a record, send its durable `id` and last observed `version`; Core rejects stale versions rather than overwriting a concurrent change. List fields accept arrays in the API. The desktop editor converts comma- and newline-separated input to trimmed, unique arrays before sending it.
 
 `DesktopSettings` reserves fields for native/Core behavior. The client only emits `settings.update` for `theme`. `transcript_retention_days` and `audit_retention_days` are authoritative read-only runtime values sourced from Core's `VEQRI_RETENTION_DAYS`; Core applies the same rolling UTC cutoff to both. Login/tray lifecycle, OS notifications, quiet hours, and listener configuration remain read-only because saving those values would not enforce the claimed behavior.
 

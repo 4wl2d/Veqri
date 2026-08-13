@@ -98,11 +98,11 @@ Core is a local modular monolith. Provider-specific code normalizes data at the 
 | Area | Current state |
 |---|---|
 | **Core and persistence** | Operational HTTP/WebSocket APIs, SQLite WAL state, migrations, retention, backups, event dedupe, workers, cancellation, recovery, and audit. |
-| **Tasks and agents** | Operational durable graphs, parallel execution, progress, synthesis, and recovery. Built-in domain work is intentionally deterministic and simulated. |
+| **Tasks and agents** | Operational durable graphs, parallel execution, progress, synthesis, recovery, and deterministic project/command routing. Built-in domain work is intentionally deterministic and simulated. |
 | **Tools and approvals** | Structured shell execution is wired through policy and single-use approvals. Filesystem, Git, and SSRF-hardened HTTP tools are typed policy-ready packages. |
 | **Android** | Operational pairing, authenticated command/event stream, conversation, task, approval and call UI, Room cache, DataStore, and Keystore credential storage. |
 | **Voice** | Dialog state, call control, Android platform answer playback, and immediate barge-in are operational. The checked-in acoustic WebRTC provider is a clearly labelled no-audio simulator. |
-| **Desktop** | React companion and Wails shell work in mock and live-core modes. Native Linux, macOS ARM64/Intel, and Windows x64 build gates are checked in; signed installers and optional tray hooks remain release work. |
+| **Desktop** | React companion and Wails shell work in mock and live-core modes, including the Projects & commands editor. Native Linux, macOS ARM64/Intel, and Windows x64 build gates are checked in; signed installers and optional tray hooks remain release work. |
 | **Connectors** | Signed webhooks and local CLI events are operational. Slack, Mattermost, and Teams have verified ingress/fail-closed boundaries plus deterministic simulators; live outbound needs credentials and provider setup. |
 | **Protocol** | Versioned Protobuf/gRPC contracts are generated from one canonical schema. The running MVP edge is HTTP/WebSocket; a live gRPC listener remains an adapter gap. |
 | **Optional infrastructure** | Push wake, TURN, cloud AI, cloud STT/TTS, and live messaging credentials are not configured by default. |
@@ -156,6 +156,20 @@ Then use the CLI from another terminal:
 ```
 
 On first start, Core creates `~/.veqri/veqri.db` and stores the admin credential in the OS keychain, with a clearly reported `0600` fallback on headless systems.
+
+### Route requests by project and command
+
+On the primary device, open the desktop **Projects & commands** screen. Register each local project under an allowed `VEQRI_WORKSPACES` directory, then create command presets that bind one or more phrases to a project, agent IDs, skill IDs, and a prompt template. Core matches only a configured phrase at the start of trusted local text, so the remaining words stay the actual task instead of being guessed by an intent model.
+
+You can also select durable IDs explicitly from the CLI:
+
+```sh
+./build/bin/veqri ask --project PROJECT_ID --preset PRESET_ID --wait "Fix the Android pairing flow"
+```
+
+If the Core process can find an authenticated Codex CLI, `app.codex` is available as a workspace-confined `workspace-write` adapter and preset skill IDs become explicit `$skill` mentions. A paired device can use this write-capable adapter only through an administrator-defined project or command preset; the owner may also select it directly. Grok and other applications require a configured Veqri-compatible HTTPS or JSON-lines adapter; installing only their GUI does not provide a task interface. See [Agent runtime and command routing](docs/AGENTS.md) for profile examples and precedence rules.
+
+Android typed requests and final voice transcripts use the same resolver. The repository's acoustic WebRTC/STT path remains simulated, so live microphone transcription still needs a production media/STT adapter.
 
 ## Choose a surface
 
@@ -352,6 +366,7 @@ Read [Security operations](docs/SECURITY.md) and the [Threat model](docs/THREAT_
 | Local development | [Development](docs/DEVELOPMENT.md) |
 | Android client and pairing | [Android](docs/ANDROID.md) |
 | Voice boundaries and WebRTC adapter | [Voice](docs/VOICE.md) |
+| Agents, projects, and command presets | [Agent runtime](docs/AGENTS.md) |
 | Messaging and event adapters | [Connectors](docs/CONNECTORS.md) |
 | Tools, policy, and approvals | [Tools](docs/TOOLS.md) |
 | Protocol contracts | [Protocol](docs/PROTOCOL.md) |

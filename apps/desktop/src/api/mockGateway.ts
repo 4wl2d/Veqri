@@ -127,6 +127,90 @@ export class MockCoreGateway implements CoreGateway {
         message = action.enabled ? "Emergency stop enabled; no new tool execution may start." : "Emergency stop cleared.";
         break;
       }
+      case "project.save": {
+        const draft = action.project;
+        if ((draft.id === undefined) !== (draft.version === undefined)) {
+          throw new CoreGatewayError("server", "Project create requires no id/version; update requires both.", 400);
+        }
+        const name = draft.name.trim();
+        const rootPath = draft.root_path.trim();
+        if (!name || !rootPath) throw new CoreGatewayError("server", "Project name and root path are required.", 400);
+        const existing = draft.id ? this.snapshot.projects.find((item) => item.id === draft.id) : undefined;
+        if (draft.id && !existing) throw new CoreGatewayError("server", "Project was not found.", 404);
+        if (existing && draft.version !== undefined && draft.version !== existing.version) {
+          throw new CoreGatewayError("server", "Project changed since it was opened. Refresh and try again.", 409);
+        }
+        const fields = {
+          name,
+          root_path: rootPath,
+          aliases: uniqueValues(draft.aliases),
+          default_agent_ids: uniqueValues(draft.default_agent_ids),
+          default_skill_ids: uniqueValues(draft.default_skill_ids),
+          prompt_prefix: draft.prompt_prefix.trim(),
+          enabled: draft.enabled,
+        };
+        if (existing) {
+          Object.assign(existing, fields, { updated_at: MOCK_NOW, version: existing.version + 1 });
+          message = `Project ${name} updated.`;
+        } else {
+          this.snapshot.projects.push({
+            id: nextMockId(this.snapshot.projects, "project"),
+            ...fields,
+            created_at: MOCK_NOW,
+            updated_at: MOCK_NOW,
+            version: 1,
+          });
+          message = `Project ${name} created.`;
+        }
+        break;
+      }
+      case "command_preset.save": {
+        const draft = action.preset;
+        if ((draft.id === undefined) !== (draft.version === undefined)) {
+          throw new CoreGatewayError("server", "Voice command create requires no id/version; update requires both.", 400);
+        }
+        const name = draft.name.trim();
+        const projectId = draft.project_id.trim();
+        const promptTemplate = draft.prompt_template.trim();
+        const phrases = uniqueValues(draft.phrases);
+        if (!name || phrases.length === 0 || !promptTemplate) {
+          throw new CoreGatewayError("server", "Command name, phrase, and prompt template are required.", 400);
+        }
+        if (!promptTemplate.includes("{{prompt}}")) {
+          throw new CoreGatewayError("server", "Prompt template must include {{prompt}}.", 400);
+        }
+        if (projectId && !this.snapshot.projects.some((item) => item.id === projectId)) {
+          throw new CoreGatewayError("server", "Command project was not found.", 404);
+        }
+        const existing = draft.id ? this.snapshot.command_presets.find((item) => item.id === draft.id) : undefined;
+        if (draft.id && !existing) throw new CoreGatewayError("server", "Voice command was not found.", 404);
+        if (existing && draft.version !== undefined && draft.version !== existing.version) {
+          throw new CoreGatewayError("server", "Voice command changed since it was opened. Refresh and try again.", 409);
+        }
+        const fields = {
+          name,
+          phrases,
+          project_id: projectId,
+          agent_ids: uniqueValues(draft.agent_ids),
+          skill_ids: uniqueValues(draft.skill_ids),
+          prompt_template: promptTemplate,
+          enabled: draft.enabled,
+        };
+        if (existing) {
+          Object.assign(existing, fields, { updated_at: MOCK_NOW, version: existing.version + 1 });
+          message = `Voice command ${name} updated.`;
+        } else {
+          this.snapshot.command_presets.push({
+            id: nextMockId(this.snapshot.command_presets, "preset"),
+            ...fields,
+            created_at: MOCK_NOW,
+            updated_at: MOCK_NOW,
+            version: 1,
+          });
+          message = `Voice command ${name} created.`;
+        }
+        break;
+      }
       case "settings.update": {
         this.snapshot.settings = { ...this.snapshot.settings, ...action.patch };
         message = "Settings saved.";
@@ -207,6 +291,16 @@ function requireEntity<T extends { id: string }>(collection: T[], id: string, la
   const entity = collection.find((item) => item.id === id);
   if (!entity) throw new CoreGatewayError("server", `${label} was not found.`, 404);
   return entity;
+}
+
+function uniqueValues(values: string[]): string[] {
+  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
+}
+
+function nextMockId(collection: Array<{ id: string }>, prefix: string): string {
+  let index = collection.length + 1;
+  while (collection.some((item) => item.id === `mock-${prefix}-${index}`)) index += 1;
+  return `mock-${prefix}-${index}`;
 }
 
 function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {

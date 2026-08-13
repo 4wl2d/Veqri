@@ -8,10 +8,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/veqri/veqri/agents/codex"
 	"github.com/veqri/veqri/agents/general"
 	"github.com/veqri/veqri/agents/mock"
 	"github.com/veqri/veqri/agents/remote"
@@ -106,17 +108,62 @@ func Run(ctx context.Context, buildInfo buildinfo.Info) error {
 			return err
 		}
 	}
+	for _, profile := range cfg.RemoteAgents {
+		profile := profile
+		runner, err := remote.New(remote.Config{
+			Endpoint: profile.Endpoint, AllowInsecureLoopback: true,
+			TokenSource: remote.TokenSourceFunc(func(context.Context) (string, error) {
+				return secrets.Resolve(profile.TokenRef)
+			}),
+			Definition: externalAgentDefinition(profile.ID, "Authenticated HTTP agent", agents.ModeHTTP),
+		})
+		if err != nil {
+			return fmt.Errorf("configure remote agent %s: %w", profile.ID, err)
+		}
+		if err := registry.Register(runner); err != nil {
+			return err
+		}
+	}
 	if cfg.StdioAgentCommand != "" {
 		runner, err := stdio.New(stdio.Config{
 			Command: cfg.StdioAgentCommand, Args: cfg.StdioAgentArgs,
-			WorkingDirectory: workspaceList[0], InheritEnvironment: false,
-			Definition: externalAgentDefinition(cfg.StdioAgentID, "Structured local subprocess agent", agents.ModeStdio),
+			WorkingDirectory: workspaceList[0], AllowedWorkingDirectories: workspaceList,
+			InheritEnvironment: false,
+			Definition:         externalAgentDefinition(cfg.StdioAgentID, "Structured local subprocess agent", agents.ModeStdio),
 		})
 		if err != nil {
 			return fmt.Errorf("configure stdio agent: %w", err)
 		}
 		if err := registry.Register(runner); err != nil {
 			return err
+		}
+	}
+	for _, profile := range cfg.StdioAgents {
+		runner, err := stdio.New(stdio.Config{
+			Command: profile.Command, Args: profile.Args,
+			WorkingDirectory: workspaceList[0], AllowedWorkingDirectories: workspaceList,
+			InheritEnvironment: false,
+			Definition:         externalAgentDefinition(profile.ID, "Structured local subprocess agent", agents.ModeStdio),
+		})
+		if err != nil {
+			return fmt.Errorf("configure stdio agent %s: %w", profile.ID, err)
+		}
+		if err := registry.Register(runner); err != nil {
+			return err
+		}
+	}
+	if !configuredAgentID(cfg, "app.codex") {
+		if codexCommand, lookErr := exec.LookPath("codex"); lookErr == nil {
+			runner, err := codex.New(codex.Config{
+				Command: codexCommand, WorkingDirectory: workspaceList[0],
+				AllowedWorkingDirectories: workspaceList,
+			})
+			if err != nil {
+				return fmt.Errorf("configure native Codex agent: %w", err)
+			}
+			if err := registry.Register(runner); err != nil {
+				return err
+			}
 		}
 	}
 	if err := registry.Register(general.NewSynthesizer(store)); err != nil {
@@ -177,6 +224,26 @@ func Run(ctx context.Context, buildInfo buildinfo.Info) error {
 		}
 		return err
 	}
+}
+
+func configuredAgentID(cfg config.Config, wanted string) bool {
+	if cfg.RemoteAgentEndpoint != "" && cfg.RemoteAgentID == wanted {
+		return true
+	}
+	if cfg.StdioAgentCommand != "" && cfg.StdioAgentID == wanted {
+		return true
+	}
+	for _, profile := range cfg.RemoteAgents {
+		if profile.ID == wanted {
+			return true
+		}
+	}
+	for _, profile := range cfg.StdioAgents {
+		if profile.ID == wanted {
+			return true
+		}
+	}
+	return false
 }
 
 func externalAgentDefinition(id, name string, mode agents.ExecutionMode) agents.Definition {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,20 @@ func TestHelperProcess(t *testing.T) {
 	case "success":
 		_, _ = fmt.Fprintln(os.Stdout, `{"type":"progress","progress":{"percent":25,"message":"started"}}`)
 		_, _ = fmt.Fprintf(os.Stdout, `{"type":"result","result":{"structured":{"task_id":%q},"written_summary":"complete","spoken_summary":"complete","artifacts":null,"partial":false}}`+"\n", request.Task.ID)
+	case "cwd":
+		workingDirectory, err := os.Getwd()
+		if err != nil {
+			os.Exit(15)
+		}
+		structured, err := json.Marshal(map[string]string{"working_directory": workingDirectory})
+		if err != nil {
+			os.Exit(16)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(Frame{Type: "result", Result: &coreagents.Result{
+			Structured: structured, WrittenSummary: workingDirectory, SpokenSummary: "complete",
+		}}); err != nil {
+			os.Exit(17)
+		}
 	case "sleep":
 		_, _ = fmt.Fprintln(os.Stdout, `{"type":"progress","progress":{"percent":1,"message":"sleeping"}}`)
 		time.Sleep(10 * time.Second)
@@ -138,4 +153,146 @@ func TestNewRejectsShellInterpreter(t *testing.T) {
 	if _, err := New(Config{Command: "sh", Args: []string{"-c", "echo unsafe"}}); !errors.Is(err, ErrShellUnsupported) {
 		t.Fatalf("New error = %v", err)
 	}
+}
+
+func TestRunnerUsesPerTaskWorkingDirectoryInsideAllowedRoot(t *testing.T) {
+	allowedRoot := t.TempDir()
+	project := filepath.Join(allowedRoot, "project")
+	if err := os.Mkdir(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner := newHelperRunner(t, "cwd", func(config *Config) {
+		config.WorkingDirectory = allowedRoot
+		config.AllowedWorkingDirectories = []string{allowedRoot}
+	})
+	canonicalProject, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, input := range map[string]string{
+		"routing":   `{"routing":{"working_directory":` + quotedJSON(project) + `}}`,
+		"top-level": `{"working_directory":` + quotedJSON(project) + `}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, runErr := runner.Run(context.Background(), tasks.Task{ID: "cwd-" + name, Input: json.RawMessage(input)}, nil)
+			if runErr != nil {
+				t.Fatal(runErr)
+			}
+			if result.WrittenSummary != canonicalProject {
+				t.Fatalf("helper working directory = %q, want %q", result.WrittenSummary, canonicalProject)
+			}
+		})
+	}
+}
+
+func TestRunnerKeepsFixedWorkingDirectoryAsDefault(t *testing.T) {
+	fixed := t.TempDir()
+	runner := newHelperRunner(t, "cwd", func(config *Config) {
+		config.WorkingDirectory = fixed
+	})
+	result, err := runner.Run(context.Background(), tasks.Task{ID: "fixed-cwd", Input: json.RawMessage(`{"prompt":"status"}`)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.WrittenSummary != want {
+		t.Fatalf("helper working directory = %q, want %q", result.WrittenSummary, want)
+	}
+}
+
+func TestRunnerRevalidatesDefaultWorkingDirectory(t *testing.T) {
+	parent := t.TempDir()
+	inside := filepath.Join(parent, "inside")
+	outside := t.TempDir()
+	if err := os.Mkdir(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	selected := filepath.Join(parent, "selected")
+	if err := os.Symlink(inside, selected); err != nil {
+		t.Skipf("create directory symlink: %v", err)
+	}
+	runner := newHelperRunner(t, "cwd", func(config *Config) {
+		config.WorkingDirectory = selected
+		config.AllowedWorkingDirectories = []string{parent}
+	})
+	if err := os.Remove(inside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, inside); err != nil {
+		t.Skipf("replace default directory with symlink: %v", err)
+	}
+	_, err := runner.Run(context.Background(), tasks.Task{ID: "default-symlink-swap"}, nil)
+	if !errors.Is(err, ErrWorkingDirectory) {
+		t.Fatalf("Run error = %v, want ErrWorkingDirectory", err)
+	}
+}
+
+func TestRunnerRejectsSiblingPrefixWorkingDirectoryEscape(t *testing.T) {
+	parent := t.TempDir()
+	allowedRoot := filepath.Join(parent, "project")
+	sibling := filepath.Join(parent, "project-escape")
+	for _, directory := range []string{allowedRoot, sibling} {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := newHelperRunner(t, "success", func(config *Config) {
+		config.AllowedWorkingDirectories = []string{allowedRoot}
+	})
+	_, err := runner.Run(context.Background(), tasks.Task{
+		ID: "sibling-escape", Input: json.RawMessage(`{"working_directory":` + quotedJSON(sibling) + `}`),
+	}, nil)
+	if !errors.Is(err, ErrWorkingDirectory) {
+		t.Fatalf("Run error = %v, want ErrWorkingDirectory", err)
+	}
+}
+
+func TestRunnerRejectsMissingAndSymlinkEscapedWorkingDirectories(t *testing.T) {
+	allowedRoot := t.TempDir()
+	outside := t.TempDir()
+	runner := newHelperRunner(t, "success", func(config *Config) {
+		config.AllowedWorkingDirectories = []string{allowedRoot}
+	})
+
+	t.Run("missing", func(t *testing.T) {
+		missing := filepath.Join(allowedRoot, "missing")
+		_, err := runner.Run(context.Background(), tasks.Task{
+			ID: "missing-cwd", Input: json.RawMessage(`{"working_directory":` + quotedJSON(missing) + `}`),
+		}, nil)
+		if !errors.Is(err, ErrWorkingDirectory) {
+			t.Fatalf("Run error = %v, want ErrWorkingDirectory", err)
+		}
+	})
+
+	t.Run("symlink escape is revalidated", func(t *testing.T) {
+		inside := filepath.Join(allowedRoot, "inside")
+		if err := os.Mkdir(inside, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		alias := filepath.Join(allowedRoot, "selected")
+		if err := os.Symlink(inside, alias); err != nil {
+			t.Skipf("create directory symlink: %v", err)
+		}
+		input := json.RawMessage(`{"routing":{"working_directory":` + quotedJSON(alias) + `}}`)
+		if _, err := runner.Run(context.Background(), tasks.Task{ID: "inside-symlink", Input: input}, nil); err != nil {
+			t.Fatalf("Run through inside symlink: %v", err)
+		}
+		if err := os.Remove(alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, alias); err != nil {
+			t.Skipf("replace directory symlink: %v", err)
+		}
+		if _, err := runner.Run(context.Background(), tasks.Task{ID: "escaped-symlink", Input: input}, nil); !errors.Is(err, ErrWorkingDirectory) {
+			t.Fatalf("Run error = %v, want ErrWorkingDirectory", err)
+		}
+	})
+}
+
+func quotedJSON(value string) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
 }

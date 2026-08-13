@@ -182,13 +182,15 @@ func (c *client) ask(ctx context.Context, arguments []string) error {
 	flags := flag.NewFlagSet("ask", flag.ContinueOnError)
 	conversation := flags.String("conversation", "cli:default", "stable conversation key")
 	agentsText := flags.String("agents", "", "comma-separated agent IDs")
+	projectID := flags.String("project", "", "registered project ID")
+	presetID := flags.String("preset", "", "registered command preset ID")
 	wait := flags.Bool("wait", false, "wait for terminal task state")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
 	text := strings.TrimSpace(strings.Join(flags.Args(), " "))
 	if text == "" {
-		return errors.New("usage: veqri ask [--wait] [--agents id,id] \"request\"")
+		return errors.New("usage: veqri ask [--wait] [--agents id,id] [--project id] [--preset id] \"request\"")
 	}
 	var agentIDs []string
 	for _, value := range strings.Split(*agentsText, ",") {
@@ -205,6 +207,7 @@ func (c *client) ask(ctx context.Context, arguments []string) error {
 	if err := c.request(ctx, http.MethodPost, "/v1/ask", map[string]any{
 		"text": text, "conversation_key": *conversation,
 		"idempotency_key": fmt.Sprintf("cli:%d", time.Now().UTC().UnixNano()), "agent_ids": agentIDs,
+		"project_id": strings.TrimSpace(*projectID), "preset_id": strings.TrimSpace(*presetID),
 	}, true, &response); err != nil {
 		return err
 	}
@@ -418,7 +421,7 @@ const usageText = `Veqri CLI
 Usage:
   veqri version [--json]
   veqri status
-  veqri ask [--wait] [--agents id,id] "request"
+  veqri ask [--wait] [--agents id,id] [--project id] [--preset id] "request"
   veqri emit EVENT_TYPE --data file.json [--task]
   veqri task list
   veqri task show TASK_ID

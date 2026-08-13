@@ -289,6 +289,58 @@ export interface DesktopSettings {
   redact_diagnostics: boolean;
 }
 
+export interface Project {
+  id: string;
+  name: string;
+  root_path: string;
+  aliases: string[];
+  default_agent_ids: string[];
+  default_skill_ids: string[];
+  prompt_prefix: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface ProjectDraft {
+  id?: string;
+  name: string;
+  root_path: string;
+  aliases: string[];
+  default_agent_ids: string[];
+  default_skill_ids: string[];
+  prompt_prefix: string;
+  enabled: boolean;
+  version?: number;
+}
+
+export interface CommandPreset {
+  id: string;
+  name: string;
+  phrases: string[];
+  project_id: string;
+  agent_ids: string[];
+  skill_ids: string[];
+  prompt_template: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface CommandPresetDraft {
+  id?: string;
+  name: string;
+  phrases: string[];
+  project_id: string;
+  agent_ids: string[];
+  skill_ids: string[];
+  prompt_template: string;
+  enabled: boolean;
+  version?: number;
+}
+
 export interface DesktopSnapshot {
   protocol_version: typeof DESKTOP_PROTOCOL_VERSION;
   revision: number;
@@ -304,6 +356,8 @@ export interface DesktopSnapshot {
   approvals: Approval[];
   connectors: Connector[];
   providers: Provider[];
+  projects: Project[];
+  command_presets: CommandPreset[];
   audit_entries: AuditEntry[];
   diagnostics: Diagnostics;
   settings: DesktopSettings;
@@ -321,6 +375,8 @@ export type DesktopAction =
   | { type: "connector.kill_switch.set"; connector_id: string; enabled: boolean }
   | { type: "agent.kill_switch.set"; agent_id: string; enabled: boolean }
   | { type: "core.emergency_stop.set"; enabled: boolean }
+  | { type: "project.save"; project: ProjectDraft }
+  | { type: "command_preset.save"; preset: CommandPresetDraft }
   | { type: "settings.update"; patch: Partial<DesktopSettings> }
   | { type: "backup.create" }
   | { type: "diagnostics.export"; redact: boolean };

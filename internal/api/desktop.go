@@ -17,6 +17,7 @@ import (
 	"github.com/veqri/veqri/core/approvals"
 	"github.com/veqri/veqri/core/observability"
 	"github.com/veqri/veqri/core/persistence"
+	"github.com/veqri/veqri/core/routing"
 	"github.com/veqri/veqri/core/tasks"
 	"github.com/veqri/veqri/internal/auth"
 	"github.com/veqri/veqri/internal/ids"
@@ -80,6 +81,20 @@ func (s *Server) desktopSnapshot(ctx context.Context) (map[string]any, error) {
 	approvalList, err := s.store.ListApprovals(ctx, false, 500)
 	if err != nil {
 		return nil, err
+	}
+	projects, err := s.store.ListProjects(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	if projects == nil {
+		projects = []routing.Project{}
+	}
+	commandPresets, err := s.store.ListCommandPresets(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	if commandPresets == nil {
+		commandPresets = []routing.CommandPreset{}
 	}
 	auditList, err := s.store.ListAuditEntries(ctx, 500)
 	if err != nil {
@@ -258,7 +273,8 @@ func (s *Server) desktopSnapshot(ctx context.Context) (map[string]any, error) {
 		"devices": desktopDevices, "voice_sessions": desktopVoice,
 		"conversations": desktopConversations, "tasks": desktopTasks, "agents": desktopAgents,
 		"tools": s.desktopTools(), "policies": desktopPolicies(now), "approvals": desktopApprovals,
-		"connectors": s.desktopConnectors(), "providers": s.desktopProviders(), "audit_entries": desktopAudit,
+		"connectors": s.desktopConnectors(), "providers": s.desktopProviders(),
+		"projects": projects, "command_presets": commandPresets, "audit_entries": desktopAudit,
 		"diagnostics": s.desktopDiagnostics(now, diagnostics, len(voiceSessions)), "settings": settings,
 	}, nil
 }
@@ -316,7 +332,7 @@ func desktopActionAuditedAtomically(raw json.RawMessage) bool {
 		return false
 	}
 	switch action.Type {
-	case "task.cancel", "task.retry", "task.reprioritize", "task.dismiss":
+	case "task.cancel", "task.retry", "task.reprioritize", "task.dismiss", "project.save", "command_preset.save":
 		return true
 	default:
 		return false
@@ -332,6 +348,12 @@ func (s *Server) auditDesktopAction(ctx context.Context, requestID string, raw j
 		SessionID   string `json:"session_id"`
 		ConnectorID string `json:"connector_id"`
 		AgentID     string `json:"agent_id"`
+		Project     struct {
+			ID string `json:"id"`
+		} `json:"project"`
+		Preset struct {
+			ID string `json:"id"`
+		} `json:"preset"`
 	}
 	_ = json.Unmarshal(raw, &action)
 	if len(action.Type) > 80 {
@@ -357,6 +379,10 @@ func (s *Server) auditDesktopAction(ctx context.Context, requestID string, raw j
 		resourceKind, resourceID = "connector", action.ConnectorID
 	case action.AgentID != "":
 		resourceKind, resourceID = "agent", action.AgentID
+	case action.Project.ID != "":
+		resourceKind, resourceID = "project", action.Project.ID
+	case action.Preset.ID != "":
+		resourceKind, resourceID = "command_preset", action.Preset.ID
 	}
 	_ = s.store.AddAuditEntry(ctx, observability.AuditEntry{
 		ID: ids.New(), OccurredAt: time.Now().UTC(), ActorKind: "admin", ActorID: "desktop",
@@ -369,18 +395,20 @@ func (s *Server) auditDesktopAction(ctx context.Context, requestID string, raw j
 
 func (s *Server) performDesktopAction(ctx context.Context, requestID string, raw json.RawMessage) (string, any, error) {
 	var action struct {
-		Type        string          `json:"type"`
-		ApprovalID  string          `json:"approval_id"`
-		Decision    string          `json:"decision"`
-		TaskID      string          `json:"task_id"`
-		DeviceID    string          `json:"device_id"`
-		SessionID   string          `json:"session_id"`
-		ConnectorID string          `json:"connector_id"`
-		AgentID     string          `json:"agent_id"`
-		Enabled     bool            `json:"enabled"`
-		Patch       json.RawMessage `json:"patch"`
-		Redact      bool            `json:"redact"`
-		Priority    int             `json:"priority"`
+		Type        string                `json:"type"`
+		ApprovalID  string                `json:"approval_id"`
+		Decision    string                `json:"decision"`
+		TaskID      string                `json:"task_id"`
+		DeviceID    string                `json:"device_id"`
+		SessionID   string                `json:"session_id"`
+		ConnectorID string                `json:"connector_id"`
+		AgentID     string                `json:"agent_id"`
+		Enabled     bool                  `json:"enabled"`
+		Patch       json.RawMessage       `json:"patch"`
+		Redact      bool                  `json:"redact"`
+		Priority    int                   `json:"priority"`
+		Project     routing.Project       `json:"project"`
+		Preset      routing.CommandPreset `json:"preset"`
 	}
 	if err := json.Unmarshal(raw, &action); err != nil {
 		return "", nil, err
@@ -490,6 +518,26 @@ func (s *Server) performDesktopAction(ctx context.Context, requestID string, raw
 		}
 		s.policy.SetEmergencyStop(action.Enabled)
 		return enabledMessage("Emergency stop", action.Enabled), nil, nil
+	case "project.save":
+		creating := action.Project.Version == 0
+		project, err := s.saveProject(ctx, action.Project, "desktop", requestID)
+		if err != nil {
+			return "", nil, err
+		}
+		if creating {
+			return fmt.Sprintf("Project %q created.", project.Name), nil, nil
+		}
+		return fmt.Sprintf("Project %q updated.", project.Name), nil, nil
+	case "command_preset.save":
+		creating := action.Preset.Version == 0
+		preset, err := s.saveCommandPreset(ctx, action.Preset, "desktop", requestID)
+		if err != nil {
+			return "", nil, err
+		}
+		if creating {
+			return fmt.Sprintf("Voice command %q created.", preset.Name), nil, nil
+		}
+		return fmt.Sprintf("Voice command %q updated.", preset.Name), nil, nil
 	case "settings.update":
 		settings, err := s.updateDesktopSettings(ctx, action.Patch)
 		if err != nil {

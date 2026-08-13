@@ -207,6 +207,10 @@ function isProtocolNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
 function isUtcTimestamp(value: unknown): value is string {
   return typeof value === "string"
     && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(value)
@@ -247,6 +251,10 @@ function validateSnapshot(value: unknown): DesktopSnapshot {
       `Unsupported desktop protocol version ${String(value.protocol_version)}; expected ${DESKTOP_PROTOCOL_VERSION}.`,
     );
   }
+  // Projects and command presets are additive protocol-v1 collections. Treat
+  // their absence as an older v1 Core, while still rejecting malformed values.
+  if (value.projects === undefined) value.projects = [];
+  if (value.command_presets === undefined) value.command_presets = [];
   const requiredCollections: Array<keyof DesktopSnapshot> = [
     "devices",
     "voice_sessions",
@@ -258,6 +266,8 @@ function validateSnapshot(value: unknown): DesktopSnapshot {
     "approvals",
     "connectors",
     "providers",
+    "projects",
+    "command_presets",
     "audit_entries",
   ];
   if (
@@ -289,7 +299,31 @@ function validateSnapshot(value: unknown): DesktopSnapshot {
     && snapshot.tasks.every((item) => isRecord(item) && Array.isArray(item.allowed_tools) && Array.isArray(item.dependencies) && Array.isArray(item.artifacts))
     && snapshot.agents.every((item) => isRecord(item) && Array.isArray(item.capabilities) && Array.isArray(item.tool_scopes))
     && snapshot.tools.every((item) => isRecord(item) && Array.isArray(item.scopes) && Array.isArray(item.supported_os))
-    && snapshot.approvals.every((item) => isRecord(item) && isRecord(item.arguments));
+    && snapshot.approvals.every((item) => isRecord(item) && isRecord(item.arguments))
+    && snapshot.projects.every((item) => isRecord(item)
+      && typeof item.id === "string"
+      && typeof item.name === "string"
+      && typeof item.root_path === "string"
+      && isStringArray(item.aliases)
+      && isStringArray(item.default_agent_ids)
+      && isStringArray(item.default_skill_ids)
+      && typeof item.prompt_prefix === "string"
+      && typeof item.enabled === "boolean"
+      && isUtcTimestamp(item.created_at)
+      && isUtcTimestamp(item.updated_at)
+      && isProtocolNumber(item.version))
+    && snapshot.command_presets.every((item) => isRecord(item)
+      && typeof item.id === "string"
+      && typeof item.name === "string"
+      && isStringArray(item.phrases)
+      && typeof item.project_id === "string"
+      && isStringArray(item.agent_ids)
+      && isStringArray(item.skill_ids)
+      && typeof item.prompt_template === "string"
+      && typeof item.enabled === "boolean"
+      && isUtcTimestamp(item.created_at)
+      && isUtcTimestamp(item.updated_at)
+      && isProtocolNumber(item.version));
   if (!collectionsAreSafe) {
     throw new CoreGatewayError("protocol", "Desktop snapshot contains malformed protocol v1 collections.");
   }

@@ -536,6 +536,36 @@ export const mockSnapshot: DesktopSnapshot = {
       detail: "Works only while Android is reachable on LAN",
     },
   ],
+  projects: [
+    {
+      id: "project-veqri",
+      name: "Veqri",
+      root_path: "/Users/alex/Code/veqri",
+      aliases: ["veqri", "оркестратор"],
+      default_agent_ids: ["agent-coding"],
+      default_skill_ids: ["dev-knowledge"],
+      prompt_prefix: "Work only inside the Veqri repository. Preserve unrelated local changes and verify the requested result.",
+      enabled: true,
+      created_at: "2026-07-10T14:20:00.000Z",
+      updated_at: "2026-07-12T08:45:00.000Z",
+      version: 3,
+    },
+  ],
+  command_presets: [
+    {
+      id: "preset-codex-veqri",
+      name: "Codex in Veqri",
+      phrases: ["в проекте Veqri используй Codex", "поработай над Veqri через Codex"],
+      project_id: "project-veqri",
+      agent_ids: ["agent-coding"],
+      skill_ids: ["dev-knowledge"],
+      prompt_template: "{{prompt}}\n\nProject: {{project}}\nWorkspace: {{workspace}}\nUse the requested skills: {{skills}}.",
+      enabled: true,
+      created_at: "2026-07-11T10:00:00.000Z",
+      updated_at: "2026-07-12T08:46:00.000Z",
+      version: 2,
+    },
+  ],
   audit_entries: [
     {
       id: "audit-901",

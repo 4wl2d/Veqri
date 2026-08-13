@@ -28,6 +28,7 @@ describe("desktop routes", () => {
     ["/tasks", "Tasks"],
     ["/tasks/task-release", "Assess release readiness and summarize blockers"],
     ["/approvals", "Pending approvals"],
+    ["/routing", "Projects & commands"],
     ["/agents", "Agents"],
     ["/tools", "Tools & permission policies"],
     ["/connectors", "Messaging connectors"],
@@ -45,6 +46,80 @@ describe("desktop routes", () => {
     snapshot.devices = [];
     renderApp("/devices", new MockCoreGateway({ latencyMs: 0, snapshot }));
     expect(await screen.findByRole("heading", { name: "No paired devices" })).toBeInTheDocument();
+  });
+});
+
+describe("project and voice command routing", () => {
+  it("normalizes project and command lists before saving accessible forms", async () => {
+    const user = userEvent.setup();
+    const gateway = new MockCoreGateway({ latencyMs: 0 });
+    renderApp("/routing", gateway);
+
+    const projectForm = await screen.findByRole("form", { name: "Create project" });
+    await user.type(within(projectForm).getByRole("textbox", { name: "Project name" }), "Mobile app");
+    await user.type(within(projectForm).getByRole("textbox", { name: "Root path" }), "/Users/me/Code/mobile");
+    await user.type(within(projectForm).getByRole("textbox", { name: "Voice aliases" }), "mobile, android app\nmobile");
+    await user.type(within(projectForm).getByRole("textbox", { name: "Default agent IDs" }), "agent-coding, agent-review");
+    await user.type(within(projectForm).getByRole("textbox", { name: "Default skill IDs" }), "android-cli\ndev-knowledge");
+    await user.click(within(projectForm).getByRole("switch", { name: /Project enabled/i }));
+    await user.click(within(projectForm).getByRole("button", { name: "Save project" }));
+    await waitFor(() => expect(gateway.actionHistory[0]).toEqual({
+      type: "project.save",
+      project: {
+        name: "Mobile app",
+        root_path: "/Users/me/Code/mobile",
+        aliases: ["mobile", "android app"],
+        default_agent_ids: ["agent-coding", "agent-review"],
+        default_skill_ids: ["android-cli", "dev-knowledge"],
+        prompt_prefix: "",
+        enabled: false,
+      },
+    }));
+
+    const presetForm = screen.getByRole("form", { name: "Create voice command" });
+    await user.type(within(presetForm).getByRole("textbox", { name: "Command name" }), "Codex mobile");
+    await user.selectOptions(within(presetForm).getByRole("combobox", { name: "Project" }), "project-veqri");
+    await user.type(within(presetForm).getByRole("textbox", { name: "Voice phrases" }), "кодекс мобайл, используй кодекс\nкодекс мобайл");
+    await user.type(within(presetForm).getByRole("textbox", { name: "Agent IDs" }), "agent-coding, agent-coding");
+    await user.type(within(presetForm).getByRole("textbox", { name: "Skill IDs" }), "dev-knowledge\nandroid-cli");
+    await user.click(within(presetForm).getByRole("switch", { name: /Voice command enabled/i }));
+    await user.click(within(presetForm).getByRole("button", { name: "Save voice command" }));
+    await waitFor(() => expect(gateway.actionHistory[1]).toEqual({
+      type: "command_preset.save",
+      preset: {
+        name: "Codex mobile",
+        phrases: ["кодекс мобайл", "используй кодекс"],
+        project_id: "project-veqri",
+        agent_ids: ["agent-coding"],
+        skill_ids: ["dev-knowledge", "android-cli"],
+        prompt_template: "{{prompt}}",
+        enabled: false,
+      },
+    }));
+
+    await user.type(within(presetForm).getByRole("textbox", { name: "Command name" }), "Codex review");
+    await user.type(within(presetForm).getByRole("textbox", { name: "Voice phrases" }), "проверь через Codex");
+    await user.click(within(presetForm).getByRole("button", { name: "Save voice command" }));
+    await waitFor(() => expect(gateway.actionHistory[2]).toMatchObject({
+      type: "command_preset.save",
+      preset: { name: "Codex review", project_id: "" },
+    }));
+  });
+
+  it("loads durable identity and version when editing a project", async () => {
+    const user = userEvent.setup();
+    const gateway = new MockCoreGateway({ latencyMs: 0 });
+    renderApp("/routing", gateway);
+    await user.click(await screen.findByRole("button", { name: "Edit project Veqri" }));
+    const form = screen.getByRole("form", { name: "Edit project Veqri" });
+    const name = within(form).getByRole("textbox", { name: "Project name" });
+    await user.clear(name);
+    await user.type(name, "Veqri Core");
+    await user.click(within(form).getByRole("button", { name: "Update project" }));
+    await waitFor(() => expect(gateway.actionHistory[0]).toMatchObject({
+      type: "project.save",
+      project: { id: "project-veqri", version: 3, name: "Veqri Core" },
+    }));
   });
 });
 

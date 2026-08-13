@@ -9,6 +9,7 @@ import {
   ClipboardList,
   DatabaseBackup,
   FileClock,
+  FolderTree,
   HeartPulse,
   Menu,
   MessageSquareText,
@@ -48,6 +49,7 @@ const navGroups = [
   {
     label: "Runtime",
     links: [
+      { to: "/routing", label: "Projects & commands", icon: FolderTree },
       { to: "/agents", label: "Agents", icon: Bot },
       { to: "/tools", label: "Tools & policies", icon: ShieldCheck },
       { to: "/connectors", label: "Connectors", icon: Cable },
@@ -72,6 +74,7 @@ const titles: Record<string, string> = {
   "/conversations": "Conversations",
   "/tasks": "Tasks",
   "/approvals": "Pending approvals",
+  "/routing": "Projects & commands",
   "/agents": "Agent registry",
   "/tools": "Tools & policies",
   "/connectors": "Messaging connectors",

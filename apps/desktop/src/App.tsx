@@ -10,6 +10,7 @@ import {
 } from "./pages/ActivityPages";
 import { CoreHealthPage, DashboardPage } from "./pages/OverviewPages";
 import { AgentsPage, ConnectorsPage, ProvidersPage, ToolsPoliciesPage } from "./pages/RuntimePages";
+import { RoutingPage } from "./pages/RoutingPage";
 import { AuditPage, DiagnosticsPage, SettingsPage } from "./pages/SystemPages";
 
 export function AppRoutes() {
@@ -25,6 +26,7 @@ export function AppRoutes() {
         <Route path="tasks/:taskId" element={<TaskDetailsPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="agents" element={<AgentsPage />} />
+        <Route path="routing" element={<RoutingPage />} />
         <Route path="tools" element={<ToolsPoliciesPage />} />
         <Route path="connectors" element={<ConnectorsPage />} />
         <Route path="providers" element={<ProvidersPage />} />

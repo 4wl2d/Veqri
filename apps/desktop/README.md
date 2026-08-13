@@ -85,6 +85,7 @@ The app uses hash routing so deep links work inside a native webview without ser
 | `#/tasks` | Durable task list |
 | `#/tasks/:taskId` | Task graph and node details |
 | `#/approvals` | Exact tool arguments and single-use decisions |
+| `#/routing` | Local projects and reusable voice-command routing presets |
 | `#/agents` | Capability-based agent registry and kill switches |
 | `#/tools` | Tool permissions and policy evaluation order |
 | `#/connectors` | Messaging connector health, retry, and kill switches |
@@ -123,6 +124,7 @@ The checked-in Wails bridge reads the local Core credential at runtime (environm
 | Reconnecting WebSocket event client | Operational; deterministic bounded backoff |
 | Deterministic mock snapshot and actions | Operational, offline |
 | Approval, cancel, retry, reprioritize, dismiss, revoke, kill-switch, backup/export actions | Operational in mock and through the live Core action contract |
+| Project and voice-command preset editor | Operational in mock and through the live Core save-action contract; phrase matching and dispatch remain authoritative in Core |
 | Dark/light/system theme and keyboard accessibility | Operational |
 | Rolling transcript/task/event/audit retention expiry | Operational in Core; read-only desktop status reflects `VEQRI_RETENTION_DAYS` (`0` disables automatic expiry) |
 | Login/tray lifecycle, OS notifications, quiet hours, and LAN configuration controls | Read-only and clearly marked unavailable until enforcement is implemented; configure Core/service startup outside the UI |

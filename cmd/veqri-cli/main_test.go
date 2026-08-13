@@ -144,6 +144,33 @@ func TestUsageDocumentsVersionJSON(t *testing.T) {
 	}
 }
 
+func TestAskSendsExplicitProjectAndPreset(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var body struct {
+			Text      string   `json:"text"`
+			AgentIDs  []string `json:"agent_ids"`
+			ProjectID string   `json:"project_id"`
+			PresetID  string   `json:"preset_id"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if body.Text != "fix pairing" || body.ProjectID != "veqri" || body.PresetID != "codex-android" ||
+			len(body.AgentIDs) != 1 || body.AgentIDs[0] != "app.codex" {
+			t.Errorf("ask body = %+v", body)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"task":{"id":"task-1","status":"QUEUED"}}`))
+	}))
+	defer server.Close()
+	cli := &client{baseURL: server.URL, token: "test-token", http: server.Client()}
+	if err := cli.ask(context.Background(), []string{
+		"--project", "veqri", "--preset", "codex-android", "--agents", "app.codex", "fix pairing",
+	}); err != nil {
+		t.Fatalf("ask(): %v", err)
+	}
+}
+
 func TestValidateBaseURLProtectsAdminCredential(t *testing.T) {
 	allowed := map[string]string{
 		"http://127.0.0.1:7342/": "http://127.0.0.1:7342",

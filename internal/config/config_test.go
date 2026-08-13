@@ -16,6 +16,7 @@ var configEnvironment = []string{
 	"VEQRI_MATTERMOST_TOKEN_REF", "VEQRI_REMOTE_AGENT_ENDPOINT",
 	"VEQRI_REMOTE_AGENT_TOKEN_REF", "VEQRI_REMOTE_AGENT_ID", "VEQRI_STDIO_AGENT_COMMAND",
 	"VEQRI_STDIO_AGENT_ARGS_JSON", "VEQRI_STDIO_AGENT_ID",
+	"VEQRI_REMOTE_AGENTS_JSON", "VEQRI_STDIO_AGENTS_JSON",
 	"VEQRI_MANAGED_CORE_OWNER_TOKEN",
 }
 
@@ -119,6 +120,76 @@ func TestValidateRequiresTLSOffLoopbackAndCompleteTLSPair(t *testing.T) {
 			}
 			if !tt.valid && err == nil {
 				t.Fatal("invalid config accepted")
+			}
+		})
+	}
+}
+
+func TestLoadParsesStrictAgentProfiles(t *testing.T) {
+	clearConfigEnvironment(t)
+	t.Setenv("VEQRI_DATA_DIR", t.TempDir())
+	t.Setenv("VEQRI_REMOTE_AGENTS_JSON", `[
+		{"id":"external.grok","endpoint":"https://agent.example/grok","token_ref":"keychain:veqri/grok"},
+		{"id":"external.research","endpoint":"https://agent.example/research","token_ref":"keychain:veqri/research"}
+	]`)
+	t.Setenv("VEQRI_STDIO_AGENTS_JSON", `[
+		{"id":"external.codex","command":"/opt/veqri/codex-adapter","args":["--jsonl"]},
+		{"id":"external.local","command":"/opt/veqri/local-adapter","args":[]}
+	]`)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load(): %v", err)
+	}
+	if len(cfg.RemoteAgents) != 2 || cfg.RemoteAgents[0].ID != "external.grok" ||
+		cfg.RemoteAgents[0].Endpoint != "https://agent.example/grok" ||
+		cfg.RemoteAgents[0].TokenRef != "keychain:veqri/grok" {
+		t.Fatalf("remote profiles = %#v", cfg.RemoteAgents)
+	}
+	if len(cfg.StdioAgents) != 2 || cfg.StdioAgents[0].ID != "external.codex" ||
+		cfg.StdioAgents[0].Command != "/opt/veqri/codex-adapter" ||
+		len(cfg.StdioAgents[0].Args) != 1 || cfg.StdioAgents[0].Args[0] != "--jsonl" ||
+		cfg.StdioAgents[1].Args == nil {
+		t.Fatalf("stdio profiles = %#v", cfg.StdioAgents)
+	}
+}
+
+func TestLoadRejectsInvalidAgentProfiles(t *testing.T) {
+	tests := []struct {
+		name     string
+		variable string
+		value    string
+		second   map[string]string
+	}{
+		{name: "unknown remote field", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[{"id":"remote","endpoint":"https://agent.example/run","token_ref":"keychain:token","extra":true}]`},
+		{name: "remote is not array", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `{"id":"remote","endpoint":"https://agent.example/run","token_ref":"keychain:token"}`},
+		{name: "remote null", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `null`},
+		{name: "remote trailing document", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[] []`},
+		{name: "remote missing id", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[{"endpoint":"https://agent.example/run","token_ref":"keychain:token"}]`},
+		{name: "remote missing endpoint", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[{"id":"remote","token_ref":"keychain:token"}]`},
+		{name: "remote missing token ref", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[{"id":"remote","endpoint":"https://agent.example/run"}]`},
+		{name: "stdio missing command", variable: "VEQRI_STDIO_AGENTS_JSON", value: `[{"id":"stdio","args":[]}]`},
+		{name: "stdio missing args", variable: "VEQRI_STDIO_AGENTS_JSON", value: `[{"id":"stdio","command":"/bin/agent"}]`},
+		{name: "stdio null args", variable: "VEQRI_STDIO_AGENTS_JSON", value: `[{"id":"stdio","command":"/bin/agent","args":null}]`},
+		{name: "stdio unsupported profile metadata", variable: "VEQRI_STDIO_AGENTS_JSON", value: `[{"id":"stdio","command":"/bin/agent","args":[],"profile":"coding"}]`},
+		{name: "duplicate remote ids", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[{"id":"same","endpoint":"https://one.example/run","token_ref":"keychain:one"},{"id":"same","endpoint":"https://two.example/run","token_ref":"keychain:two"}]`},
+		{name: "duplicate ids across profile types", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[{"id":"same","endpoint":"https://one.example/run","token_ref":"keychain:one"}]`, second: map[string]string{
+			"VEQRI_STDIO_AGENTS_JSON": `[{"id":"same","command":"/bin/agent","args":[]}]`,
+		}},
+		{name: "duplicate legacy and profile id", variable: "VEQRI_REMOTE_AGENTS_JSON", value: `[{"id":"external.remote","endpoint":"https://one.example/run","token_ref":"keychain:one"}]`, second: map[string]string{
+			"VEQRI_REMOTE_AGENT_ENDPOINT":  "https://legacy.example/run",
+			"VEQRI_REMOTE_AGENT_TOKEN_REF": "keychain:legacy",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearConfigEnvironment(t)
+			t.Setenv("VEQRI_DATA_DIR", t.TempDir())
+			t.Setenv(tt.variable, tt.value)
+			for name, value := range tt.second {
+				t.Setenv(name, value)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatal("Load accepted an invalid agent profile configuration")
 			}
 		})
 	}

@@ -32,27 +32,30 @@ var (
 	ErrShellUnsupported = errors.New("stdio agents do not support shell interpreters or shell command strings")
 	ErrOutputLimit      = errors.New("stdio agent output exceeds the configured limit")
 	ErrProtocol         = errors.New("stdio agent protocol error")
+	ErrWorkingDirectory = errors.New("stdio agent working directory is invalid or outside allowed directories")
 )
 
 type Config struct {
-	Command            string
-	Args               []string
-	WorkingDirectory   string
-	Environment        map[string]string
-	InheritEnvironment bool
-	Definition         coreagents.Definition
-	MaxOutputBytes     int
-	MaxFrameBytes      int
+	Command                   string
+	Args                      []string
+	WorkingDirectory          string
+	AllowedWorkingDirectories []string
+	Environment               map[string]string
+	InheritEnvironment        bool
+	Definition                coreagents.Definition
+	MaxOutputBytes            int
+	MaxFrameBytes             int
 }
 
 type Runner struct {
-	command          string
-	args             []string
-	workingDirectory string
-	environment      []string
-	definition       coreagents.Definition
-	maxOutput        int
-	maxFrame         int
+	command                   string
+	args                      []string
+	workingDirectory          string
+	allowedWorkingDirectories []string
+	environment               []string
+	definition                coreagents.Definition
+	maxOutput                 int
+	maxFrame                  int
 }
 
 var _ coreagents.Runner = (*Runner)(nil)
@@ -104,17 +107,42 @@ func New(config Config) (*Runner, error) {
 	}
 	workingDirectory := config.WorkingDirectory
 	if workingDirectory != "" {
-		workingDirectory, err = filepath.Abs(workingDirectory)
+		workingDirectory, err = canonicalDirectory(workingDirectory)
 		if err != nil {
 			return nil, fmt.Errorf("resolve stdio agent working directory: %w", err)
 		}
-		workingDirectory, err = filepath.EvalSymlinks(workingDirectory)
-		if err != nil {
-			return nil, fmt.Errorf("resolve stdio agent working directory symlinks: %w", err)
+	}
+	allowedWorkingDirectories := make([]string, 0, len(config.AllowedWorkingDirectories))
+	seenWorkingDirectories := make(map[string]struct{}, len(config.AllowedWorkingDirectories))
+	for _, directory := range config.AllowedWorkingDirectories {
+		if directory == "" {
+			return nil, errors.New("stdio agent allowed working directories cannot contain an empty path")
 		}
-		if info, statErr := os.Stat(workingDirectory); statErr != nil || !info.IsDir() {
-			return nil, errors.New("stdio agent working directory is not a directory")
+		resolvedDirectory, resolveErr := canonicalDirectory(directory)
+		if resolveErr != nil {
+			return nil, fmt.Errorf("resolve stdio agent allowed working directory: %w", resolveErr)
 		}
+		if _, exists := seenWorkingDirectories[resolvedDirectory]; exists {
+			continue
+		}
+		seenWorkingDirectories[resolvedDirectory] = struct{}{}
+		allowedWorkingDirectories = append(allowedWorkingDirectories, resolvedDirectory)
+	}
+	if workingDirectory == "" {
+		if len(allowedWorkingDirectories) > 0 {
+			workingDirectory = allowedWorkingDirectories[0]
+		} else {
+			workingDirectory, err = canonicalDirectory(".")
+			if err != nil {
+				return nil, fmt.Errorf("resolve stdio agent default working directory: %w", err)
+			}
+		}
+	}
+	if len(allowedWorkingDirectories) == 0 {
+		allowedWorkingDirectories = []string{workingDirectory}
+	}
+	if !directoryWithinAny(workingDirectory, allowedWorkingDirectories) {
+		return nil, errors.New("stdio agent default working directory is outside allowed directories")
 	}
 	if config.MaxOutputBytes == 0 {
 		config.MaxOutputBytes = defaultMaxOutputBytes
@@ -151,8 +179,9 @@ func New(config Config) (*Runner, error) {
 	definition.UpdatedAt = time.Now().UTC()
 	return &Runner{
 		command: resolved, args: append([]string(nil), config.Args...),
-		workingDirectory: workingDirectory, environment: environment,
-		definition: definition, maxOutput: config.MaxOutputBytes, maxFrame: config.MaxFrameBytes,
+		workingDirectory: workingDirectory, allowedWorkingDirectories: allowedWorkingDirectories,
+		environment: environment,
+		definition:  definition, maxOutput: config.MaxOutputBytes, maxFrame: config.MaxFrameBytes,
 	}, nil
 }
 
@@ -161,7 +190,8 @@ func (r *Runner) Definition() coreagents.Definition { return r.definition }
 func (r *Runner) Retryable(runErr error) bool {
 	return runErr != nil && !errors.Is(runErr, context.Canceled) &&
 		!errors.Is(runErr, context.DeadlineExceeded) && !errors.Is(runErr, ErrProtocol) &&
-		!errors.Is(runErr, ErrOutputLimit) && !errors.Is(runErr, ErrShellUnsupported)
+		!errors.Is(runErr, ErrOutputLimit) && !errors.Is(runErr, ErrShellUnsupported) &&
+		!errors.Is(runErr, ErrWorkingDirectory)
 }
 
 // CancellationScope is "process_tree" on Unix and
@@ -173,11 +203,15 @@ func (r *Runner) Run(ctx context.Context, task tasks.Task, progress func(coreage
 	if err := ctx.Err(); err != nil {
 		return coreagents.Result{}, err
 	}
+	workingDirectory, err := r.workingDirectoryForTask(task.Input)
+	if err != nil {
+		return coreagents.Result{}, err
+	}
 	processContext, cancel := context.WithCancel(ctx)
 	defer cancel()
 	command := exec.CommandContext(processContext, r.command, r.args...)
 	configureProcess(command)
-	command.Dir = r.workingDirectory
+	command.Dir = workingDirectory
 	command.Env = append([]string(nil), r.environment...)
 	stdin, err := command.StdinPipe()
 	if err != nil {
@@ -246,6 +280,74 @@ func (r *Runner) Run(ctx context.Context, task tasks.Task, progress func(coreage
 		return coreagents.Result{}, fmt.Errorf("%w: %v", ErrProtocol, err)
 	}
 	return *result, nil
+}
+
+func (r *Runner) workingDirectoryForTask(input json.RawMessage) (string, error) {
+	requested, err := requestedWorkingDirectory(input)
+	if err != nil {
+		return "", fmt.Errorf("%w: decode task routing: %v", ErrWorkingDirectory, err)
+	}
+	if requested == "" {
+		requested = r.workingDirectory
+	}
+	resolved, err := canonicalDirectory(requested)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrWorkingDirectory, err)
+	}
+	if directoryWithinAny(resolved, r.allowedWorkingDirectories) {
+		return resolved, nil
+	}
+	return "", fmt.Errorf("%w: %q is outside configured allowed directories", ErrWorkingDirectory, requested)
+}
+
+func directoryWithinAny(candidate string, allowedDirectories []string) bool {
+	for _, allowed := range allowedDirectories {
+		relative, err := filepath.Rel(allowed, candidate)
+		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) &&
+			!filepath.IsAbs(relative) {
+			return true
+		}
+	}
+	return false
+}
+
+func requestedWorkingDirectory(input json.RawMessage) (string, error) {
+	if len(bytes.TrimSpace(input)) == 0 || bytes.Equal(bytes.TrimSpace(input), []byte("null")) {
+		return "", nil
+	}
+	var envelope struct {
+		WorkingDirectory string `json:"working_directory"`
+		Routing          struct {
+			WorkingDirectory string `json:"working_directory"`
+		} `json:"routing"`
+	}
+	if err := json.Unmarshal(input, &envelope); err != nil {
+		return "", err
+	}
+	if envelope.Routing.WorkingDirectory != "" {
+		return envelope.Routing.WorkingDirectory, nil
+	}
+	return envelope.WorkingDirectory, nil
+}
+
+func canonicalDirectory(directory string) (string, error) {
+	absolute, err := filepath.Abs(directory)
+	if err != nil {
+		return "", fmt.Errorf("resolve absolute path: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", fmt.Errorf("resolve directory symlinks: %w", err)
+	}
+	resolved = filepath.Clean(resolved)
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("stat directory: %w", err)
+	}
+	if !info.IsDir() {
+		return "", errors.New("path is not a directory")
+	}
+	return resolved, nil
 }
 
 func (r *Runner) decodeFrames(reader io.Reader, progress func(coreagents.Progress)) (*coreagents.Result, error) {
