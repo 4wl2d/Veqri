@@ -129,8 +129,12 @@ func (s *session) message(m chatMessage) {
 			if step.kind == proto.LogCommand {
 				s.grants.Ended(step.text)
 			}
-			if ok && !s.refused[block.ToolUseID] {
+			switch {
+			case !ok:
+			case !s.refused[block.ToolUseID]:
 				s.events.Put(agent.Event{Kind: agent.EventLog, Log: step.kind, Text: step.text})
+			case s.turn && len(s.steps) == 0: // it did not run and must not look as if it did
+				s.events.Put(agent.Event{Kind: agent.EventActivity})
 			}
 		}
 	}
