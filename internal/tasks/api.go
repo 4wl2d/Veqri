@@ -264,12 +264,20 @@ func (s *Service) Answer(ctx context.Context, answer proto.TaskAnswer) error {
 	// away in the middle.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), answerWithin)
 	defer cancel()
-	if err := session.Answer(ctx, request.ID, answer.Choice, answer.Answers); err != nil {
-		s.log.Warn("the agent did not take an answer", "task", taskID, "error", err)
-		return s.fail(proto.Unavailable, "Агент не принял ответ. Посмотрите, что он делает сейчас.",
-			"The agent did not take the answer. Look at what it does now.")
+	err = session.Answer(ctx, request.ID, answer.Choice, answer.Answers)
+	if err == nil {
+		return nil
 	}
-	return nil
+	s.log.Warn("the agent did not take an answer", "task", taskID, "error", err)
+	if errors.Is(err, agent.ErrNotOpen) {
+		return expired
+	}
+	// The agent still waits, so the question comes back.
+	if _, err := s.store.DB().ExecContext(context.WithoutCancel(ctx), `UPDATE task_requests SET closed_at = NULL, choice = NULL
+WHERE id = ? AND EXISTS (SELECT 1 FROM tasks WHERE id = task_id AND `+active+")", answer.RequestID); err != nil {
+		s.log.Error("cannot reopen a question", "task", taskID, "error", err)
+	}
+	return s.fail(proto.Unavailable, "Агент не принял ответ. Попробуйте ещё раз.", "The agent did not take the answer. Try again.")
 }
 
 // fits reports whether the agent offered this choice and, for a question, whether

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/veqri/veqri/internal/core"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -226,13 +227,5 @@ func (t turn) words(lang proto.Lang) string {
 			words = fmt.Sprintf(text("на кольце %d-й съезд", "roundabout, exit %d"), t.exit)
 		}
 	}
-	return capital(words)
-}
-
-func capital(text string) string {
-	first, size := utf8.DecodeRuneInString(text)
-	if size == 0 {
-		return text
-	}
-	return string(unicode.ToUpper(first)) + text[size:]
+	return phrase.Capital(words)
 }

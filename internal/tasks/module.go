@@ -181,7 +181,7 @@ func (s *Service) Tools() []core.Tool {
 		},
 		{
 			Name: "task_start",
-			Description: "Prepares a task for a coding agent in one of the owner's projects. The owner sees it on the glasses and can still stop it. " +
+			Description: "Prepares a task for a coding agent in one of the owner's projects. The owner sees it on the glasses and confirms it there. " +
 				"Use it only when the owner asks for work on a project.",
 			Schema: json.RawMessage(`{"type":"object","properties":{
 "project":{"type":"string","description":"name of the project as the owner said it"},
@@ -262,8 +262,9 @@ func (s *Service) toolStart(ctx context.Context, args json.RawMessage) (core.Too
 	if err != nil {
 		return core.ToolResult{}, err
 	}
+	draft.Plan.Confirm = "tap" // the model may have read or heard the words of others
 	return core.ToolResult{
-		Text:  "The task is on the owner's glasses and starts after a short countdown unless the owner stops it. It has not started yet.",
+		Text:  "The task is on the owner's glasses and starts when the owner confirms it there. It has not started yet.",
 		Draft: &draft,
 	}, nil
 }

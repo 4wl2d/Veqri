@@ -87,7 +87,7 @@ func open(t *testing.T, path string) *store.Store {
 
 func handlerFor(s *store.Store, f *fakes) http.Handler {
 	return New(Options{
-		Version: "1.2.3", Token: token, Store: s, Log: slog.New(slog.DiscardHandler),
+		Token: token, Store: s, Log: slog.New(slog.DiscardHandler),
 		Settings: f, Projects: f, Tasks: fakeTasks{f: f}, Devices: f, Network: f,
 		Origin: func() string { return f.origin },
 		Parts: func(context.Context) []Part {
@@ -96,7 +96,8 @@ func handlerFor(s *store.Store, f *fakes) http.Handler {
 		TaskLog: func(context.Context, string) ([]proto.LogEntry, error) { return []proto.LogEntry{{Seq: 1}}, nil },
 		Notes:   func(context.Context) (string, error) { return "# Notes\n", nil },
 
-		WidgetKey: func(context.Context) (string, error) { return "widget-key", nil },
+		WidgetKey:       func(context.Context) (string, error) { return "widget-key", nil },
+		ForgetWidgetKey: func(context.Context) error { return errors.New("not in this test") },
 	})
 }
 
@@ -182,6 +183,14 @@ func TestLinkOpensOneBrowserThatStaysSignedIn(t *testing.T) {
 	}
 }
 
+func TestLinkRunsOutWhileTheComputerSleeps(t *testing.T) {
+	var e entry
+	e.newCode()
+	if e.until != e.until.Round(0) {
+		t.Errorf("the link expires by the monotonic clock: %v", e.until)
+	}
+}
+
 func TestLinkAndSessionRunOut(t *testing.T) {
 	s := open(t, ":memory:")
 	synctest.Test(t, func(t *testing.T) {
@@ -214,7 +223,7 @@ func TestEverythingNeedsASignIn(t *testing.T) {
 		"POST /console/api/open", "POST /console/api/link", "GET /console/api/status", "POST /console/api/network",
 		"POST /console/api/pair", "GET /console/api/devices", "DELETE /console/api/devices/d", "GET /console/api/projects",
 		"POST /console/api/projects", "DELETE /console/api/projects/p", "POST /console/api/tasks", "GET /console/api/tasks/t",
-		"GET /console/api/tasks/t/log", "GET /console/api/notes.md", "GET /console/api/widget",
+		"GET /console/api/tasks/t/log", "GET /console/api/notes.md", "GET /console/api/widget", "POST /console/api/widget",
 	} {
 		method, path, _ := strings.Cut(request, " ")
 		for _, header := range []string{"", "Bearer ", "Bearer wrong"} {

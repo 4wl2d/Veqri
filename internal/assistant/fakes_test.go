@@ -230,7 +230,7 @@ type world struct {
 	*Assistant
 }
 
-// newWorld opens a world in which both models answer "Готово.".
+// newWorld opens a world in which both models answer "Готово.", first Codex.
 func newWorld(t *testing.T) *world {
 	s, err := store.Open(t.Context(), ":memory:")
 	if err != nil {
@@ -239,7 +239,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { _ = s.Close() })
 	return &world{
 		t: t, store: s, plans: &fakePlans{},
-		settings: &fakeSettings{value: proto.Settings{Lang: proto.Russian, Brain: "auto"}},
+		settings: &fakeSettings{value: proto.Settings{Lang: proto.Russian, Brain: "codex"}},
 		codex:    &model{id: proto.Codex, reply: says("Готово.", 100*time.Millisecond)},
 		claude:   &model{id: proto.Claude, reply: says("Готово.", 100*time.Millisecond)},
 		log:      slog.New(slog.DiscardHandler),

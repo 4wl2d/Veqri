@@ -1,11 +1,13 @@
 package claude
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +65,7 @@ func TestWork(t *testing.T) {
 		t.Errorf("request = %+v", r)
 	}
 	joined(t, s, network.Request)
-	clitest.Answer(t, s, network.Request, agent.ChoiceOnce)
+	clitest.Answer(t, s, network.Request, agent.ChoiceSession)
 
 	push, before := clitest.Next(t, s, soon, agent.EventRequest)
 	want = []string{"log command curl -s https://example.com -o /dev/null", "activity command git push origin HEAD"}
@@ -85,6 +87,68 @@ func TestWork(t *testing.T) {
 	}
 	if done.Text != "The lamp is teal." {
 		t.Errorf("done = %q", done.Text)
+	}
+}
+
+// Claude remembers a host that was allowed and runs the next push to it without a
+// question. So every push is a question of its own, and the card for a host does
+// not promise "once".
+func TestPushAsksEveryTime(t *testing.T) {
+	const push = "git push https://code.example/lamp.git HEAD"
+	s := project(t, "push")
+	clitest.Send(t, s, "Push it")
+	host, _ := clitest.Next(t, s, soon, agent.EventRequest)
+	var keys []string
+	for _, choice := range host.Request.Choices {
+		keys = append(keys, choice.Key)
+	}
+	if want := []string{agent.ChoiceSession, agent.ChoiceDeny, agent.ChoiceStop}; host.Request.Detail != "code.example" || !slices.Equal(keys, want) {
+		t.Errorf("%s offers %q, want %q", host.Request.Detail, keys, want)
+	}
+	clitest.Answer(t, s, host.Request, agent.ChoiceSession)
+	for _, choice := range []string{agent.ChoiceOnce, agent.ChoiceDeny} {
+		asked, _ := clitest.Next(t, s, soon, agent.EventRequest)
+		if r := asked.Request; r.Kind != proto.RequestCommand || r.Detail != push || !r.Risky {
+			t.Errorf("request = %+v", r)
+		}
+		clitest.Answer(t, s, asked.Request, choice)
+	}
+	clitest.Next(t, s, soon, agent.EventDone)
+}
+
+// What was allowed once is over when the command is.
+func TestOnceIsOnce(t *testing.T) {
+	s := project(t, "once")
+	clitest.Send(t, s, "Push it")
+	command, _ := clitest.Next(t, s, soon, agent.EventRequest)
+	clitest.Answer(t, s, command.Request, agent.ChoiceOnce)
+	host, _ := clitest.Next(t, s, soon, agent.EventRequest)
+	if host.Request.Kind != proto.RequestNetwork || host.Request.Detail != "code.example" {
+		t.Errorf("request = %+v", host.Request)
+	}
+	clitest.Answer(t, s, host.Request, agent.ChoiceDeny)
+	clitest.Next(t, s, soon, agent.EventDone)
+}
+
+func TestGuard(t *testing.T) {
+	const dir = "/work/lamp"
+	for _, test := range []struct {
+		tool, input string
+		asks        bool
+	}{
+		{"Bash", `{"command":"python3 - <<'EOF'\nprint(\"it's done\")\nEOF"}`, false},
+		{"Bash", `{"command":"rm -rf build && npm test"}`, false},
+		{"Bash", `{"command":"ls","dangerouslyDisableSandbox":true}`, true},
+		{"Bash", `{"command":"npx vercel --prod"}`, true},
+		{"Write", `{"file_path":"/work/lamp/a.txt"}`, false},
+		{"Write", `{"file_path":"/work/desk/a.txt"}`, true},
+		{"WebFetch", `{"url":"https://example.com"}`, true},
+		{"mcp__desk__list_lamps", `{}`, false},
+		{"mcp__desk__deploy_lamp", `{}`, true},
+	} {
+		if guard(test.tool, []byte(test.input), dir) != test.asks {
+			t.Errorf("%s %s: asks = %v", test.tool, test.input, !test.asks)
+		}
 	}
 }
 
@@ -214,7 +278,7 @@ func TestLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.Join(l.command.Args, "|")
-	for _, want := range []string{"|--model|haiku|", "|--tools||", "|--allowedTools|mcp__lamp|", "|--setting-sources||", "|--strict-mcp-config|", "|--permission-mode|dontAsk|"} {
+	for _, want := range []string{"|--model|haiku|", "|--tools||", "|--allowedTools|mcp__lamp|", "|--setting-sources||", "|--strict-mcp-config|", "|--permission-mode|dontAsk|", "|--no-session-persistence|"} {
 		if !strings.Contains(args+"|", want) {
 			t.Errorf("no %q in %q", want, args)
 		}
@@ -222,6 +286,27 @@ func TestLaunch(t *testing.T) {
 	if strings.Contains(args, "Be brief") || strings.Contains(args, server.Token) {
 		t.Errorf("private text in the arguments: %q", args)
 	}
+
+	// A task is done when its last command is.
+	if l, err = work(agent.Options{Dir: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	var settings struct{ Env map[string]string }
+	at := slices.Index(l.command.Args, "--settings")
+	if err := json.Unmarshal([]byte(l.command.Args[at+1]), &settings); err != nil || settings.Env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] != "1" {
+		t.Errorf("commands may stay in the background: %v, %v", settings, err)
+	}
+	for _, limit := range []string{"BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"} {
+		if ms, _ := strconv.Atoi(settings.Env[limit]); time.Duration(ms)*time.Millisecond < 30*time.Minute {
+			t.Errorf("%s = %q is too short for a long build", limit, settings.Env[limit])
+		}
+	}
+	// Claude has other tools that reach the owner's sessions and devices unasked.
+	at = slices.Index(l.command.Args, "--tools")
+	if at < 0 || !slices.Contains(strings.Split(l.command.Args[at+1], ","), "Bash") {
+		t.Errorf("a task may use any tool of Claude: %q", l.command.Args)
+	}
+
 	file, err := mcpFile(server)
 	if err != nil {
 		t.Fatal(err)

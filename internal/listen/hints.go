@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/ids"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -157,7 +157,7 @@ func readHint(answer string) (*proto.Hint, error) {
 	if err := json.Unmarshal([]byte(object(answer)), &in); err != nil {
 		return nil, err
 	}
-	hint.Kind, hint.Text = in.Kind, cut(in.Text, hintLength)
+	hint.Kind, hint.Text = in.Kind, phrase.Cut(in.Text, hintLength)
 	if hint.Text == "" {
 		return nil, nil
 	}
@@ -190,7 +190,7 @@ func (s *Service) agenda(ctx context.Context) string {
 		if event.AllDay {
 			when = event.Start.In(zone).Format("Mon 01-02") + " all day"
 		}
-		fmt.Fprintf(&b, "%s %s\n", when, cut(event.Title, 80))
+		fmt.Fprintf(&b, "%s %s\n", when, phrase.Cut(event.Title, 80))
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -203,12 +203,4 @@ func object(answer string) string {
 		return answer
 	}
 	return answer[from : to+1]
-}
-
-func cut(text string, limit int) string {
-	text = strings.TrimSpace(text)
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return strings.TrimSpace(string([]rune(text)[:limit-1])) + "…"
 }

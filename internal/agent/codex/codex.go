@@ -86,7 +86,7 @@ func (p *Provider) Check(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("ask codex who is signed in: %w", err)
 	}
-	return nil
+	return checkRules()
 }
 
 // Open starts or resumes a thread. ctx limits only the start.
@@ -200,16 +200,13 @@ func (p *Provider) toolsReady(ctx context.Context) (*server, string, error) {
 
 // workServer returns the child for projects and tools.
 func (p *Provider) workServer(ctx context.Context) (*server, error) {
-	return p.get(ctx, &p.work, func(*server) bool { return true }, []string{
-		"thread_unload_delay_secs=0", // a released thread is free for the Codex app at once
-		"agents.enabled=false",       // helpers would run in threads with the owner's own permissions
-	}, "")
+	return p.get(ctx, &p.work, func(*server) bool { return true }, nil, "")
 }
 
 // talkServer returns the child for conversations. The token of the assistant's
 // tools is in its environment, so another token needs another child.
 func (p *Provider) talkServer(ctx context.Context, token string) (*server, error) {
-	config := []string{"agents.enabled=false", "skills.include_instructions=false", "project_doc_max_bytes=0"}
+	config := []string{"skills.include_instructions=false", "project_doc_max_bytes=0"}
 	for _, feature := range []string{
 		"apps", "browser_use", "computer_use", "context_management", "goals", "hooks", "image_generation", "in_app_browser",
 		"memories", "plugins", "shell_snapshot", "shell_tool", "sleep_tool", "tool_suggest", "unified_exec", "view_image",
@@ -243,6 +240,9 @@ func (p *Provider) get(ctx context.Context, at *slot, fits func(*server) bool, c
 		return nil, fmt.Errorf("prepare a folder for codex: %w", err)
 	}
 	command := cli.Command{Bin: bin, Dir: dir, Args: []string{"app-server"}}
+	config = append(config,
+		"thread_unload_delay_secs=0", // a released thread is free for the Codex app at once
+		"agents.enabled=false")       // helpers would run in threads with the owner's own permissions
 	for _, entry := range config {
 		command.Args = append(command.Args, "-c", entry)
 	}

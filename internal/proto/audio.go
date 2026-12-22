@@ -8,8 +8,8 @@ import (
 const (
 	audioVersion = 1
 	audioHeader  = 8
-	// MaxAudio is the largest PCM payload of one frame: one second.
-	MaxAudio = 32000
+	// maxAudio is the largest PCM payload of one frame: one second.
+	maxAudio = 32000
 )
 
 // DecodeAudio reads a binary frame. The PCM shares data's memory.
@@ -18,7 +18,7 @@ func DecodeAudio(data []byte) (AudioFrame, error) {
 		return AudioFrame{}, errors.New("not an audio frame")
 	}
 	pcm := data[audioHeader:]
-	if len(pcm)%2 != 0 || len(pcm) > MaxAudio {
+	if len(pcm)%2 != 0 || len(pcm) > maxAudio {
 		return AudioFrame{}, errors.New("audio frame has a wrong size")
 	}
 	return AudioFrame{
@@ -27,13 +27,4 @@ func DecodeAudio(data []byte) (AudioFrame, error) {
 		Seq:     binary.LittleEndian.Uint32(data[4:]),
 		PCM:     pcm,
 	}, nil
-}
-
-// EncodeAudio writes a binary frame.
-func EncodeAudio(f AudioFrame) []byte {
-	data := make([]byte, audioHeader, audioHeader+len(f.PCM))
-	data[0], data[1] = audioVersion, f.Speaker
-	binary.LittleEndian.PutUint16(data[2:], f.Stream)
-	binary.LittleEndian.PutUint32(data[4:], f.Seq)
-	return append(data, f.PCM...)
 }

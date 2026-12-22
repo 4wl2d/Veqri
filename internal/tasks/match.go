@@ -26,6 +26,8 @@ var (
 	// Words that lead to the project and mean nothing without its name. "Из" and
 	// "к" are not here: "перенеси код из лампы" needs its lamp.
 	leads = set("в во на для по in on for at inside within")
+	// "В 555 строке" is a line and not kit555.
+	lines = set("строке строчке")
 )
 
 // mention is the place in a phrase that sounds like a project's name.
@@ -112,6 +114,9 @@ func bestMention(project proto.Project, heard speech) (best mention, ok bool) {
 		}
 		for from := range words {
 			for to := from + 1; to <= min(len(words), from+len(name)+3); to++ {
+				if to < len(words) && lines[words[to].text] {
+					continue
+				}
 				m := mention{project: project, partial: partial, from: from, to: to}
 				m.like, m.cost = alike(want, heard.part(from, to))
 				if m.like < enough {
@@ -170,7 +175,7 @@ func (m *mention) connect(words []word) (bonus int) {
 	return bonus + 10
 }
 
-// caseEnding is written after a number: "в eve 777-м".
+// caseEnding is written after a number: "в kit 555-м".
 var caseEnding = regexp.MustCompile(`^(-\p{Cyrillic}{1,2})(?:\P{L}|$)`)
 
 // without returns the phrase with the mention cut out.

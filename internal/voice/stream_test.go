@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/veqri/veqri/internal/agent"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/speech"
 )
@@ -197,6 +198,44 @@ func TestCancelledRecording(t *testing.T) {
 		}
 		synctest.Wait() // the partial one has ended too, or this test hangs
 	})
+}
+
+// The wearer cancels while the words are recognised.
+func TestCancelledAfterItsEnd(t *testing.T) {
+	for _, c := range []struct {
+		said  string
+		where proto.VoiceContext
+	}{
+		{"Разреши один раз", onRequest},
+		{"Купить лампочки", inNotes},
+		{"Claude, fix the tests", atHome},
+		{"Что завтра?", atHome},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWorld(t)
+			w.request = permission(false, agent.ChoiceOnce, agent.ChoiceDeny)
+			w.hear = func(context.Context, []int16, speech.Options) (speech.Text, error) {
+				time.Sleep(2 * time.Second)
+				return speech.Text{Text: c.said, Lang: "ru"}, nil
+			}
+			if _, err := w.call(t.Context(), "open", "speech.open", proto.SpeechOpen{Stream: 1, Purpose: "command", Context: c.where}); err != nil {
+				t.Fatal(err)
+			}
+			w.send(1, 1, 0, 10)
+			done := make(chan string)
+			go func() {
+				result, err := w.closeStream(t, "one", 1, 10)
+				done <- w.happened(result, err)
+			}()
+			time.Sleep(time.Second)
+			if _, err := w.call(t.Context(), "two", "speech.close", proto.SpeechClose{Stream: 1, Frames: 10, Cancel: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-done; got != "" || len(w.drafts) != 0 {
+				t.Errorf("%q: the core did %s, %d plans", c.said, got, len(w.drafts))
+			}
+		})
+	}
 }
 
 func TestTooLongAndTooShort(t *testing.T) {

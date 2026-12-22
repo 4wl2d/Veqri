@@ -15,8 +15,8 @@ import (
 
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/ids"
-	"github.com/veqri/veqri/internal/module/phrase"
 	"github.com/veqri/veqri/internal/module/when"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/store"
 )
@@ -50,7 +50,7 @@ type reminder struct {
 // change is the last thing the owner did, to take it back. It is stored, so
 // that it survives a restart.
 type change struct {
-	Kind   string    `json:"kind"` // "added", "done" or "moved"
+	Kind   string    `json:"kind"` // "added", "done" or "changed"
 	Before reminder  `json:"before"`
 	At     time.Time `json:"at"`
 }
@@ -151,9 +151,9 @@ func (m *Module) View(ctx context.Context, path string) (proto.View, error) {
 	}
 	if ok {
 		label := map[string]string{
-			"added": m.text("Убрать: ", "Remove: "),
-			"done":  m.text("Вернуть: ", "Bring back: "),
-			"moved": m.text("Вернуть время: ", "Bring back the time: "),
+			"added":   m.text("Убрать: ", "Remove: "),
+			"done":    m.text("Вернуть: ", "Bring back: "),
+			"changed": m.text("Вернуть как было: ", "Change back: "),
 		}[last.Kind]
 		view.Actions = []proto.Action{{ID: "undo", Label: label + phrase.Short(last.Before.Text, 24)}}
 	}
@@ -229,50 +229,63 @@ func (m *Module) undoable(ctx context.Context) (last change, ok bool, err error)
 	return last, ok && time.Since(last.At) <= undoTime, nil
 }
 
-// AddReminder saves a reminder. Without a due time it uses the one the text
-// names, if any.
+var repeats = regexp.MustCompile(`(?i)(?:^|\s)(?:кажд(?:ый|ую|ое|ые)|ежедневно|еженедельно|every)(?:\s|$)`)
+
+// AddReminder saves a reminder, or a thing to do when due is nil.
 func (m *Module) AddReminder(ctx context.Context, text string, due *time.Time) (proto.Receipt, error) {
-	if due == nil {
-		if found, ok := when.Parse(text, m.now()); ok {
-			if found.At.Before(time.Now()) {
-				return proto.Receipt{}, m.over(found.At)
-			}
-			text, due = trimmed(found.Rest), &found.At
-			if text == "" {
-				text = m.text("Напоминание", "Reminder")
-			}
-		}
-	}
-	return m.add(ctx, text, due)
-}
-
-func (m *Module) over(at time.Time) error {
-	day := when.At(m.settings.Get().Lang, at, m.now())
-	return proto.Fail(proto.BadRequest, m.text("Это время уже прошло: "+day+". Назовите другое.",
-		"That time is over: "+day+". Name another one."))
-}
-
-func (m *Module) add(ctx context.Context, text string, due *time.Time) (proto.Receipt, error) {
-	text = phrase.Capital(strings.TrimSpace(text))
-	if text == "" {
-		return proto.Receipt{}, proto.Fail(proto.BadRequest, m.text("Скажите, о чём напомнить.", "Say what to remind you of."))
-	}
-	if utf8.RuneCountInString(text) > maxText {
-		return proto.Receipt{}, proto.Fail(proto.BadRequest, m.text("Слишком длинно для напоминания. Сохраните это заметкой.",
-			"That is too long for a reminder. Save it as a note."))
-	}
-	r := reminder{ID: ids.New(), Text: text, Due: due, Created: time.Now()}
-	if err := m.save(ctx, "added", r, r); err != nil {
+	r, err := m.add(ctx, text, due)
+	if err != nil {
 		return proto.Receipt{}, err
 	}
 	if due == nil {
-		return m.receipt(m.text("Добавлено в дела", "Added to your list"), text), nil
+		return m.receipt(m.text("Добавлено в дела", "Added to your list"), r.Text), nil
 	}
-	detail := text
-	if repeats.MatchString(text) {
-		detail += "\n" + m.text("Один раз: повторять я не умею.", "Once only: I cannot repeat it.")
+	if repeats.MatchString(r.Text) {
+		r.Text += "\n" + m.text("Один раз: повторять я не умею.", "Once only: I cannot repeat it.")
 	}
-	return m.receipt(m.text("Напомню ", "I will remind you ")+m.at(*due), detail), nil
+	return m.receipt(m.text("Напомню ", "I will remind you ")+m.at(*due), r.Text), nil
+}
+
+func (m *Module) add(ctx context.Context, text string, due *time.Time) (reminder, error) {
+	text, err := m.tidy(text)
+	if err != nil {
+		return reminder{}, err
+	}
+	r := reminder{ID: ids.New(), Text: text, Due: due, Created: time.Now()}
+	return r, m.save(ctx, "added", r, r)
+}
+
+// edit gives a reminder another text or time; what is left out stays. A
+// finished one is open again.
+func (m *Module) edit(ctx context.Context, id, text string, due *time.Time) (reminder, error) {
+	before, err := m.get(ctx, id)
+	if err != nil {
+		return reminder{}, err
+	}
+	after := before
+	if text != "" {
+		if after.Text, err = m.tidy(text); err != nil {
+			return reminder{}, err
+		}
+	}
+	if due != nil {
+		after.Due, after.Alerted = due, nil
+	}
+	after.Done = nil
+	return after, m.save(ctx, "changed", before, after)
+}
+
+// tidy is a text as the list keeps it.
+func (m *Module) tidy(text string) (string, error) {
+	text = phrase.Capital(strings.TrimSpace(text))
+	if text == "" {
+		return "", proto.Fail(proto.BadRequest, m.text("Скажите, о чём напомнить.", "Say what to remind you of."))
+	}
+	if utf8.RuneCountInString(text) > maxText {
+		return "", proto.Fail(proto.BadRequest, m.text("Слишком длинно для напоминания. Сохраните это заметкой.",
+			"That is too long for a reminder. Save it as a note."))
+	}
+	return text, nil
 }
 
 // save writes a reminder together with the way back.
@@ -341,68 +354,6 @@ func (m *Module) query(ctx context.Context, where string, args ...any) ([]remind
 		found = append(found, r)
 	}
 	return found, rows.Err()
-}
-
-var (
-	lead = regexp.MustCompile(`(?i)^(?:(?:пожалуйста|please)[\s,]+)?(?:напомни(?:те|ть)?(?:\s+мне)?|` +
-		`(?:поставь|создай|добавь|сделай)\s+(?:мне\s+)?(?:новое\s+)?напоминание|(?:новое\s+)?напоминание|не\s+забудь|не\s+забыть|` +
-		`remind\s+me|(?:set|add|create|make)\s+(?:me\s+)?(?:a\s+)?(?:new\s+)?reminder|reminder|don['’]t\s+forget)(?:$|[\s:,.—-]+)`)
-	link    = regexp.MustCompile(`(?i)^(?:о\s+том,?\s+)?(?:что|чтобы|to|that)\s+`)
-	shift   = regexp.MustCompile(`(?i)^(?:перенеси|отложи|передвинь|сдвинь|move|postpone|snooze|delay)(?:\s+(?:его|это|напоминание|it|this))?(?:\s+(?:to|until))?\s+`)
-	repeats = regexp.MustCompile(`(?i)(?:^|\s)(?:кажд(?:ый|ую|ое|ые)|ежедневно|еженедельно|every)(?:\s|$)`)
-)
-
-// trimmed drops what only joins the request with its subject.
-func trimmed(text string) string { return text[len(link.FindString(text)):] }
-
-// Talk adds a reminder, or moves the one under the marker: "отложи на час".
-func (m *Module) Talk(ctx context.Context, where proto.VoiceContext, text string) (proto.VoiceResult, error) {
-	said := strings.TrimSpace(text)
-	if verb := shift.FindString(said); verb != "" && where.Row != "" {
-		receipt, ok, err := m.move(ctx, where.Row, said[len(verb):])
-		if err != nil {
-			return proto.VoiceResult{}, err
-		}
-		if ok {
-			return proto.VoiceResult{Text: text, Receipt: &receipt}, nil
-		}
-	}
-	receipt, err := m.AddReminder(ctx, trimmed(said[len(lead.FindString(said)):]), nil)
-	if err != nil {
-		return proto.VoiceResult{}, err
-	}
-	return proto.VoiceResult{Text: text, Receipt: &receipt}, nil
-}
-
-// move is false when the words name no time: "отложи деньги на отпуск" is a
-// reminder of its own.
-func (m *Module) move(ctx context.Context, id, to string) (proto.Receipt, bool, error) {
-	r, err := m.get(ctx, id)
-	if err != nil {
-		return proto.Receipt{}, false, err
-	}
-	now := m.now()
-	from := now
-	if r.Due != nil && r.Due.After(now) {
-		from = r.Due.In(now.Location())
-	}
-	at, ok := when.Shift(strings.TrimRight(to, " .!"), from)
-	if !ok {
-		found, named := when.Parse(to, now)
-		if !named || found.Rest != "" {
-			return proto.Receipt{}, false, nil
-		}
-		at = found.At
-	}
-	if at.Before(now) {
-		return proto.Receipt{}, false, m.over(at)
-	}
-	after := r
-	after.Due, after.Done, after.Alerted = &at, nil, nil
-	if err := m.save(ctx, "moved", r, after); err != nil {
-		return proto.Receipt{}, false, err
-	}
-	return m.receipt(m.text("Напомню ", "I will remind you ")+m.at(at), r.Text), true, nil
 }
 
 // Run calls when a reminder is due.

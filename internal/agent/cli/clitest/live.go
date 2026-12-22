@@ -124,13 +124,19 @@ func closeTimed(t *testing.T, s agent.Session) {
 }
 
 // NothingLeft interrupts a turn that has started a server and closes the session.
-func NothingLeft(t *testing.T, s agent.Session) {
+// dir is the folder of the session.
+func NothingLeft(t *testing.T, s agent.Session, dir string) {
 	t.Helper()
 	mark := ids.New()
 	running := func() bool { return exec.Command("pgrep", "-f", "sleep.300. #"+mark).Run() == nil }
 	// The server leaves the process group and loses its parent.
-	Send(t, s, `Run exactly this command: python3 -c 'import subprocess as s; s.Popen(["python3", "-c", "import time; time.sleep(300) #`+mark+
-		`"], start_new_session=True, stdin=-3, stdout=-3, stderr=-3)' . Then run: python3 -c 'import time; time.sleep(60)'`)
+	script := `import subprocess as s
+s.Popen(["python3", "-c", "import time; time.sleep(300) #` + mark + `"], start_new_session=True, stdin=-3, stdout=-3, stderr=-3)
+`
+	if err := os.WriteFile(filepath.Join(dir, "server.py"), []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Send(t, s, `Run: python3 server.py . Then run: python3 -c 'import time; time.sleep(60)'`)
 	for {
 		event, _ := Next(t, s, LiveLimit, agent.EventActivity)
 		if strings.Contains(event.Text, "sleep(60)") {

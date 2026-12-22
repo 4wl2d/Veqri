@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,25 +248,51 @@ func TestReportSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestCityByVoice(t *testing.T) {
-	m, _, _ := setup(t)
-	if _, err := m.Talk(t.Context(), proto.VoiceContext{}, "погода в Вымышленске"); code(err) != proto.NotFound {
-		t.Fatalf("unknown city: %v", err)
-	}
-	said, err := m.Talk(t.Context(), proto.VoiceContext{}, "Какая погода в Казани?")
-	if err != nil || said.Open.ID != "weather/city" {
-		t.Fatalf("said = %+v, %v", said, err)
-	}
-	view, err := m.View(t.Context(), "weather/city")
-	if err != nil || view.Title != "Казань" || !strings.Contains(view.Body, "−3°") {
-		t.Fatalf("view = %+v, %v", view, err)
-	}
-	if got := m.get(t.Context()).City; got.Lat != 55.79 {
-		t.Errorf("the smaller town of the same name was chosen: %+v", got)
-	}
-	if view, _ = m.View(t.Context(), "weather"); view.Title != "Казань" {
-		t.Errorf("without a phone the city is the place: %+v", view)
-	}
+func TestNamedCity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, _, locator := setup(t)
+		run(t, m)
+		ask := func(city string) (string, error) {
+			got, err := m.Tools()[0].Call(t.Context(), json.RawMessage(`{"city":"`+city+`"}`))
+			return got.Text, err
+		}
+		screen := func() string {
+			t.Helper()
+			view, err := m.View(t.Context(), "weather")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return view.Title + ", " + view.Status
+		}
+		if _, err := ask("Вымышленск"); code(err) != proto.NotFound {
+			t.Fatalf("unknown city: %v", err)
+		}
+		if got, err := ask("Казань"); err != nil || !strings.HasPrefix(got, "Казань, as of 00:00\n−3°") {
+			t.Fatalf("%q, %v", got, err)
+		}
+		if got := m.get(t.Context()).Last; got.Lat != 55.79 {
+			t.Errorf("the smaller town of the same name was chosen: %+v", got)
+		}
+		// Without a phone the city is the owner's place, and it stays fresh.
+		if got := screen(); got != "Казань, данные от 00:00" {
+			t.Error(got)
+		}
+		time.Sleep(fresh + time.Minute)
+		synctest.Wait()
+		if got := screen(); got != "Казань, данные от 00:30" {
+			t.Error(got)
+		}
+
+		locator.at.Store(&proto.Location{Lat: 10, Lon: 20})
+		time.Sleep(fresh + time.Minute)
+		synctest.Wait()
+		if _, err := ask("Казань"); err != nil {
+			t.Fatal(err)
+		}
+		if got := screen(); !strings.HasPrefix(got, "Погода, ") {
+			t.Errorf("the city took the place of the owner: %s", got)
+		}
+	})
 }
 
 func TestScreenWithoutWeather(t *testing.T) {
@@ -310,28 +335,6 @@ func TestScreenWithoutWeather(t *testing.T) {
 		open()
 		if view := open(); !strings.Contains(view.Body, "−3°") {
 			t.Fatalf("after all: %+v", view)
-		}
-	})
-}
-
-func TestOldCityIsLoadedAgain(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		m, _, locator := setup(t)
-		locator.at.Store(&proto.Location{Lat: 10, Lon: 20})
-		run(t, m)
-		if _, err := m.Talk(t.Context(), proto.VoiceContext{}, "погода в Казани"); err != nil {
-			t.Fatal(err)
-		}
-		if view, _ := m.View(t.Context(), "weather"); view.Title != "Погода" || len(view.Rows) != 1 || view.Rows[0].Open != "weather/city" {
-			t.Fatalf("the city took the place of the owner: %+v", view)
-		}
-		time.Sleep(2 * time.Hour)
-		if view, err := m.View(t.Context(), "weather/city"); err != nil || view.Status != "данные от 00:00" {
-			t.Fatalf("at once: %+v, %v", view, err)
-		}
-		synctest.Wait()
-		if view, _ := m.View(t.Context(), "weather/city"); view.Status != "данные от 02:00" {
-			t.Fatalf("a moment later: %+v", view)
 		}
 	})
 }
@@ -386,41 +389,12 @@ func TestDescribe(t *testing.T) {
 	})
 }
 
-func TestCityNames(t *testing.T) {
-	for spoken, want := range map[string]string{
-		"Какая погода в Казани?":           "Казань",
-		"погода в Нижнем Новгороде":        "Нижний Новгород",
-		"в Санкт-Петербурге завтра":        "Санкт-Петербург",
-		"а в Питере":                       "Санкт-Петербург",
-		"Ростове-на-Дону":                  "Ростов-на-Дону",
-		"погода в Ростове на Дону сегодня": "Ростов-на-Дону",
-		"покажи погоду в Москве":           "Москва",
-		"в Сочи":                       "Сочи",
-		"в Набережных Челнах":          "Набережные Челны",
-		"в Новом Уренгое":              "Новый Уренгой",
-		"в Старом Осколе":              "Старый Оскол",
-		"в Туле":                       "Тула",
-		"в Ярославле":                  "Ярославль",
-		"в Иванове":                    "Иваново",
-		"в Химках":                     "Химки",
-		"Уфа":                          "Уфа",
-		"what is the weather in Oslo?": "Oslo",
-	} {
-		if got := nominatives(cityName(spoken)); !slices.Contains(got, want) {
-			t.Errorf("%q: %q, want %q among them", spoken, got, want)
-		}
-	}
-	if got := cityName("какая сейчас погода"); got != "" {
-		t.Errorf("no city, got %q", got)
-	}
-}
-
 // TestLive asks the real service once for a well-known city.
 func TestLive(t *testing.T) {
 	if os.Getenv("VEQRI_LIVE") == "" {
 		t.Skip("set VEQRI_LIVE=1 to ask open-meteo.com")
 	}
-	where, err := openMeteo.city(t.Context(), cityName("погода в Нижнем Новгороде"), proto.Russian)
+	where, err := openMeteo.city(t.Context(), "Нижний Новгород", proto.Russian)
 	if err != nil || where.Name != "Нижний Новгород" {
 		t.Fatalf("city = %+v, %v", where, err)
 	}

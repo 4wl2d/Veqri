@@ -11,6 +11,9 @@ import (
 	"github.com/veqri/veqri/internal/proto"
 )
 
+// Version of the core.
+const Version = "1.0.0"
+
 // Client is the paired device behind a request.
 type Client struct {
 	DeviceID string

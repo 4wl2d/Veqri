@@ -44,7 +44,7 @@ func commands() []command {
 		{"console", "", "открыть консоль в браузере", "open the console in the browser", consoleCommand},
 		{"tailnet", "up|down|status", "частная сеть для очков и телефона", "the private network for glasses and phone", tailnetCommand},
 		{"pair", "", "код для нового устройства", "a code for a new device", pairCommand},
-		{"widget", "", "ключ виджета, нужен при сборке приложения для очков", "the widget's key, for building the glasses app", widgetCommand},
+		{"widget", "[--new]", "ключ виджета, нужен при сборке приложения для очков", "the widget's key, for building the glasses app", widgetCommand},
 		{"project", "add|list|remove", "папки, в которых работают агенты", "folders in which agents work", projectCommand},
 		{"task", `"text"`, "дать задачу агенту и смотреть, как он работает", "give an agent a task and watch it work", taskCommand},
 		{"model", "install", "загрузить модель распознавания речи", "download the speech model", modelCommand},

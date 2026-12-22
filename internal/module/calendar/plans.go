@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/veqri/veqri/internal/core"
-	"github.com/veqri/veqri/internal/module/phrase"
 	"github.com/veqri/veqri/internal/module/when"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -58,8 +58,9 @@ func lines(parts ...string) string {
 	return strings.Join(filled, "\n")
 }
 
-// check refuses times that nobody means.
-func (m *Module) check(r record) error {
+// check refuses times that nobody means. An event that goes on may still end at
+// another time, so was is the event before the change.
+func (m *Module) check(r, was record) error {
 	bad := func(ru, en string) error { return proto.Fail(proto.BadRequest, m.text(ru, en)) }
 	now := m.now()
 	start, end := r.times(now.Location())
@@ -71,7 +72,7 @@ func (m *Module) check(r record) error {
 	switch {
 	case !end.After(start):
 		return bad("Конец события раньше начала. Назовите время ещё раз.", "The event ends before it starts. Say the time again.")
-	case start.Before(now.Add(-5 * time.Minute)):
+	case start.Before(now.Add(-5*time.Minute)) && !(r.Day == was.Day && r.Start.Equal(was.Start) && end.After(now)):
 		return bad("Это время уже прошло: "+m.span(r)+". Назовите другое.", "That time is over: "+m.span(r)+". Name another one.")
 	case end.Sub(start) > longest:
 		return bad("Событие слишком длинное: "+m.span(r)+". Проверьте время.", "The event is too long: "+m.span(r)+". Check the time.")
@@ -166,7 +167,7 @@ func (m *Module) PlanCreate(ctx context.Context, event proto.Event) (core.Draft,
 		emails = append(emails, known.Address)
 		r.Guests = append(r.Guests, guest{Name: known.Name, Email: known.Address})
 	}
-	if err := m.check(r); err != nil {
+	if err := m.check(r, record{}); err != nil {
 		return core.Draft{}, err
 	}
 	meet := len(emails) > 0 && r.Place == "" && r.Join == "" && r.Day == ""
@@ -254,27 +255,24 @@ func (m *Module) setTimes(args map[string]any, r record) {
 	args["start_time"], args["end_time"] = start.Format(time.RFC3339), end.Format(time.RFC3339)
 }
 
-// editable refuses to touch what only others may change.
-func (m *Module) editable(r record) error {
-	if r.CanEdit {
-		return nil
-	}
+// notYours refuses to touch what belongs to others.
+func (m *Module) notYours() error {
 	return proto.Fail(proto.Denied, m.text("Это событие может изменить только организатор.", "Only the organiser can change this event."))
 }
 
 // planMove prepares new times. The event must still be as it was shown.
 func (m *Module) planMove(ctx context.Context, r record, source string, to record, title string) (core.Draft, error) {
-	if err := m.editable(r); err != nil {
-		return core.Draft{}, err
+	if !r.CanEdit {
+		return core.Draft{}, m.notYours()
 	}
-	if err := m.check(to); err != nil {
+	if err := m.check(to, r); err != nil {
 		return core.Draft{}, err
 	}
 	detail := lines(
 		m.text("Было: ", "Was: ")+m.span(r),
 		m.text("Станет: ", "Will be: ")+m.span(to),
 		m.onlyThis(r),
-		m.told(source, r, m.text("Гости получат новое время: ", "Guests will get the new time: ")),
+		m.told(ctx, source, r, m.text("Гости получат новое время: ", "Guests will get the new time: ")),
 		m.meanwhile(ctx, source, to),
 	)
 	return m.draft(title, m.title(r), detail, func(ctx context.Context) (proto.Outcome, error) {
@@ -293,7 +291,7 @@ func (m *Module) move(ctx context.Context, source string, to record) error {
 	if source == phone {
 		return m.Bus.Call(ctx, proto.RolePhone, "phone.event.update", proto.PhoneEvent{Event: m.event(to, m.now())}, nil)
 	}
-	args := map[string]any{"event_id": to.ID, "calendar_id": to.CalendarID, "notify": len(to.Guests) > 0}
+	args := map[string]any{"event_id": to.ID, "calendar_id": to.CalendarID, "notify": true}
 	if to.Series {
 		args["update_scope"] = "this_instance"
 	}
@@ -308,9 +306,21 @@ func (m *Module) onlyThis(r record) string {
 	return m.text("Только этот раз, остальные повторы останутся.", "Only this time, the other repeats stay.")
 }
 
-// told says who hears about the change. The phone does not tell the core.
-func (m *Module) told(source string, r record, says string) string {
-	if source != google || m.guests(r) == "" {
+// told says who hears about a change. Google tells every guest. Guests that no
+// sync has read are asked for now; readGuests clears the etag without an answer.
+func (m *Module) told(ctx context.Context, source string, r record, says string) string {
+	if source == phone {
+		says = m.text("Гости могут об этом не узнать: ", "The guests may not hear about it: ")
+	} else if r.Etag == "" {
+		ctx, cancel := context.WithTimeout(ctx, guestLimit)
+		defer cancel()
+		r.Guests, r.Etag = nil, "asked"
+		m.readGuests(ctx, googleCalendar{ID: r.CalendarID}, []*record{&r})
+		if r.Etag == "" {
+			return m.text("Гости неизвестны. Если они есть, Google им сообщит.", "The guests are not known. If there are any, Google will tell them.")
+		}
+	}
+	if m.guests(r) == "" {
 		return ""
 	}
 	return says + m.guests(r)
@@ -329,22 +339,24 @@ func (m *Module) unchanged(ctx context.Context, r record) error {
 	return nil
 }
 
-func (m *Module) planDelete(r record, source string) (core.Draft, error) {
+func (m *Module) planDelete(ctx context.Context, r record, source string) (core.Draft, error) {
 	title, sure := m.text("Удалить событие", "Delete the event"), m.text("Событие удалено", "Event deleted")
-	told := m.told(source, r, m.text("Гости получат отмену: ", "Guests will be told: "))
+	var told string
 	remove := func(ctx context.Context) error {
 		if source == phone {
 			return m.Bus.Call(ctx, proto.RolePhone, "phone.event.delete", proto.ItemID{ID: r.ID}, nil)
 		}
-		return m.call(ctx, "delete_event", map[string]any{"event_id": r.ID, "calendar_id": r.CalendarID, "notify": len(r.Guests) > 0}, nil)
+		return m.call(ctx, "delete_event", map[string]any{"event_id": r.ID, "calendar_id": r.CalendarID, "notify": true}, nil)
 	}
-	if r.Invited && source == google {
+	if r.Invited {
 		// An invitation is not the owner's to delete; declining takes it out of the agenda.
 		title, sure = m.text("Отказаться от приглашения", "Decline the invitation"), m.text("Вы отказались", "Declined")
 		told = m.text("Организатор получит отказ.", "The organiser will be told.")
 		remove = func(ctx context.Context) error { return m.respond(ctx, r, "declined", "") }
-	} else if err := m.editable(r); err != nil {
-		return core.Draft{}, err
+	} else if r.Foreign || !r.CanEdit {
+		return core.Draft{}, m.notYours()
+	} else {
+		told = m.told(ctx, source, r, m.text("Гости получат отмену: ", "Guests will be told: "))
 	}
 	detail := lines(m.span(r), r.Place, m.onlyThis(r), told)
 	return m.draft(title, m.title(r), detail, func(ctx context.Context) (proto.Outcome, error) {
@@ -369,8 +381,9 @@ func (m *Module) respond(ctx context.Context, r record, status, reason string) e
 	return m.call(ctx, "respond_event", args, nil)
 }
 
-// planLate moves the owner's own event by ten minutes. For somebody else's it
-// answers the invitation with a word about being late.
+// planLate moves the owner's own event by ten minutes. It never moves somebody
+// else's: it answers the invitation with a word about being late, or says that
+// it cannot. The phone does not know who organises an event with guests.
 func (m *Module) planLate(ctx context.Context, r record, source string) (core.Draft, error) {
 	now := m.now()
 	switch {
@@ -379,7 +392,7 @@ func (m *Module) planLate(ctx context.Context, r record, source string) (core.Dr
 	case !r.End.After(now):
 		return core.Draft{}, proto.Fail(proto.BadRequest, m.text("Это событие уже закончилось.", "This event is over."))
 	}
-	if r.Invited && source == google {
+	if r.Invited {
 		note := m.text("Опоздаю на 10 минут.", "I will be 10 minutes late.")
 		return m.draft(m.text("Предупредить об опоздании", "Say you are late"), note,
 			lines(m.title(r), m.span(r), m.text("Организатор получит это с ответом на приглашение.", "The organiser gets this with your reply to the invitation.")),
@@ -389,6 +402,10 @@ func (m *Module) planLate(ctx context.Context, r record, source string) (core.Dr
 				}
 				return m.done(m.text("Ответ отправлен", "Reply sent"), r), nil
 			}), nil
+	}
+	if r.Foreign || source == phone && m.guests(r) != "" {
+		return core.Draft{}, proto.Fail(proto.Denied, m.text("Предупредить об опоздании отсюда нельзя. Напишите участникам сами.",
+			"I cannot tell the others from here. Write to them yourself."))
 	}
 	to := r
 	// Ten minutes from the start, or from the next five-minute mark when it has begun.

@@ -18,11 +18,7 @@ import (
 // lock makes sure that one core works with a home folder. The system releases
 // it when the process ends in any way.
 func lock(e env) (release func(), err error) {
-	path := filepath.Join(e.config.Home, "lock")
-	if err := securefs.CreateOrSecurePrivateFile(path); err != nil {
-		return nil, err
-	}
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	file, err := securefs.Open(filepath.Join(e.config.Home, "lock"), os.O_RDWR)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +40,7 @@ const (
 // openLog starts a new log file and keeps the last few. A terminal shows the
 // log as well.
 func openLog(c config.Config) (*slog.Logger, func(), error) {
-	if err := securefs.EnsurePrivateDir(c.Logs()); err != nil {
+	if err := securefs.Dir(c.Logs()); err != nil {
 		return nil, nil, err
 	}
 	path := filepath.Join(c.Logs(), "veqri.log")
@@ -62,10 +58,7 @@ func openLog(c config.Config) (*slog.Logger, func(), error) {
 	if info, err := os.Stat(launch); err == nil && info.Size() > launchLog {
 		_ = os.Truncate(launch, 0)
 	}
-	if err := securefs.CreateOrSecurePrivateFile(path); err != nil {
-		return nil, nil, err
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	file, err := securefs.Open(path, os.O_WRONLY|os.O_APPEND)
 	if err != nil {
 		return nil, nil, err
 	}

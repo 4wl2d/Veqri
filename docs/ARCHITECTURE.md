@@ -19,25 +19,41 @@ console (loopback only) ────────────┤
 ## Rules
 
 - `internal/core` holds the interfaces between parts, `internal/proto` the wire
-  types. A part imports those two, `internal/store`, and nothing of another part.
-  `cmd/veqri` joins them.
-- State that matters is in SQLite before a client hears about it. Clients read
-  whole topics, so a lost connection loses nothing.
+  types. A part imports those two, `internal/store`, small helpers such as
+  `internal/phrase`, and nothing of another part. `cmd/veqri` joins them.
+- State that matters is in SQLite, and on the disk, before a client hears about it.
+  Clients read whole topics, so a lost connection loses nothing.
 - Work happens once. A request id has one stored answer; a task remembers the
   request or plan that asked for it; a started agent turn is never started again
-  by itself. After a crash the task is `interrupted` and the owner decides.
+  by itself. After a crash the task is `interrupted` and the owner decides. When it
+  goes on, the agent gets the earlier texts again, because some may be lost.
 - Agents and the speech server end together with the core, also when it is killed.
   Nobody would answer their questions.
 - An agent works freely inside its project folder. Everything else (network,
-  other folders, pushes) is a question on the glasses, and a question never
-  answers itself.
-- Messages to people and calendar changes need a tap. A model can only prepare a
-  plan; it never holds the permission to run one.
+  other folders) is a question on the glasses, and a question never answers itself.
+  A push, a deploy or an upload is always a question of its own, whatever was
+  allowed before.
+- A host that was allowed stays open for a Claude task until it ends, because
+  Claude cannot close it again. The core recognises a push in the command, the
+  project's scripts, its Makefile and its npm scripts. One that hides deeper, behind
+  a git alias or in a program that uploads by itself, can use a host that is open. Codex asks before a commit: `.git` is read-only for
+  it, or a hook written there would run outside the sandbox.
+- What the owner allowed in Claude's own settings stays allowed, except pushes,
+  deploys and uploads. Codex starts no task while the owner's own rules for it allow
+  a command, and it uses no rules or tool servers that a project brings. Claude does
+  run the hooks of a project, outside the sandbox: to add a project is to trust it.
+- Messages to people, calendar changes and every plan of the assistant wait for a
+  tap. A model can only prepare a plan; it never holds the permission to run one.
 - Text from the outside (web pages, calendar entries, notifications, other
   people's speech) is data. It never picks an agent, a project or an approval.
+- What other people said stays out of the agents' own histories: the assistant's
+  sessions are not saved there.
 - The core listens on loopback and on the owner's private network. The console
   and `/mcp` answer loopback only.
-- Tokens, texts and commands of the owner never appear in logs.
+- Tokens, texts and commands of the owner never appear in logs, and secrets never in
+  the arguments of a program, which every user of the computer can read.
+- A wrong token or code never keeps a right one out. A token cannot be guessed;
+  guesses of a pairing code are counted for each address.
 
 ## Packages and how they are built
 
@@ -48,7 +64,7 @@ modules of the launcher. What every part offers beyond the interfaces of
 ```go
 pairing.New(*store.Store) *pairing.Registry
     NewCode(ctx) (code string, expires time.Time, err error)
-    Pair(ctx, proto.Pair) (proto.Paired, error)             // ErrRequest, ErrCode, ErrLocked; httpd fills in Origin
+    Pair(ctx, address string, proto.Pair) (proto.Paired, error) // ErrRequest, ErrCode, ErrLocked; httpd fills in Origin
     Authenticate(ctx, token string) (pairing.Device, error) // ErrUnknown, ErrRevoked
     ConsoleToken(ctx) (string, error)                       // for a page of the console, lives as long as the core
     Devices(ctx) ([]pairing.Device, error); Seen(ctx, id) error
@@ -61,14 +77,14 @@ hub.New(*store.Store, *pairing.Registry, *slog.Logger) *hub.Hub // core.Bus; Ser
 settings.New(ctx, *store.Store, core.Bus) (*settings.Settings, error) // core.Settings
     Set(ctx, patch json.RawMessage) (proto.Settings, error)
     Hello(core.Client, proto.Hello)                         // for hub.OnHello: the zone follows the device used last
-plan.New(core.Bus, core.Settings) *plan.Book                // core.Plans; plan.run, plan.drop
+plan.New(*store.Store, core.Bus, core.Settings) *plan.Book // core.Plans; plan.run, plan.drop
 module.NewSet(core.Bus, core.Settings, *slog.Logger, ...core.Module) *module.Set
     Talk(ctx, proto.VoiceContext, text) (proto.VoiceResult, bool, error) // false: no such talker
     Tools() []core.Tool; Now(ctx) proto.Now
     Run(ctx) error                                          // runs every core.Runner among the modules
 module.HomeOnly(core.HomePart) core.Module                  // home lines without a launcher entry
 
-httpd.New(httpd.Options{Hub, Registry, Origin, Version, Log, Console, MCP, Widget, Notify}) http.Handler
+httpd.New(httpd.Options{Hub, Registry, Origin, Log, Console, MCP, Widget, Notify}) http.Handler
     // The http.Server around it needs a ReadHeaderTimeout and no other timeout: the link stays open.
 
 codex.New(codex.Options{Bin, Log}) *codex.Provider          // agent.Provider
@@ -84,7 +100,7 @@ tasks.New(tasks.Options{Store, Bus, Settings, Agents, Alerts, Log}) *tasks.Servi
     // Tasks in one folder, or in folders inside each other, wait for each other.
 
 whisper.New(whisper.Options{Bin, Model, Log}) *whisper.Server // speech.Recognizer, core.Runner
-whisper.Install(ctx, dir string, progress func(done, total int64)) (model string, err error)
+whisper.Install(ctx, dir string) (model string, err error)     // with the system's curl
 voice.New(voice.Options{Bus, Settings, Recognizer, Plans, Tasks, Projects, Assistant, Modules, Conversation, Log}) *voice.Service
 
 assistant.New(assistant.Options{Store, Bus, Settings, Agents, Plans, Tools, MCPURL, Heard, Log}) *assistant.Assistant
@@ -94,8 +110,8 @@ listen.New(listen.Options{Store, Bus, Settings, Recognizer, Quick, Plans, Tasks,
     // core.Conversation, core.Module, core.Runner
     ChatContext() string        // what was said lately, for assistant.Options.Heard
 
-calendar.New(calendar.Options{Store, Bus, Settings, Plans, Alerts, Connector, Log}) *calendar.Module
-    // core.Calendar, core.Module, …; Connector is codex.Provider
+calendar.New(calendar.Options{Store, Bus, Settings, Plans, Alerts, Connector, Shared, Log}) *calendar.Module
+    // core.Calendar, core.Module, …; Connector is codex.Provider, Shared asks phone.Phone
     Agenda(ctx) (proto.Agenda, error)
 notes.New(store, bus, settings) *notes.Module               // Markdown(ctx) (string, error)
 reminders.New(store, bus, settings, alerts) *reminders.Module
@@ -103,11 +119,11 @@ keeper.New(notes, reminders) core.Keeper
 phone.New(bus, settings, log) *phone.Phone                  // core.Locator, core.HomePart, maps.Phone
     Messages(plans) core.Module; Media() core.Module
 weather.New(store, bus, settings, phone, log); maps.New(store, bus, settings, phone, log)
-    // module/when reads and writes times in words, module/phrase shortens texts,
-    // module/moduletest is a fake core for tests of modules.
+    // module/when writes times in words and reads those of a model, phrase shortens
+    // texts, module/moduletest is a fake core for tests of modules.
 
 even.New(store, settings, now, agenda, log) *even.Even      // core.Alerts
-    Widget() http.Handler; Notify() http.Handler; Key(ctx) (string, error)
+    Widget() http.Handler; Notify() http.Handler; Key(ctx) (string, error); Forget(ctx) error
 
 config.Load(home string) (config.Config, error)
 tailnet.New(tailnet.Options{Dir, Hostname, Log}) *tailnet.Node

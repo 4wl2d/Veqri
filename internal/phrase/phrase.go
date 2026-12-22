@@ -6,13 +6,19 @@ import (
 	"unicode/utf8"
 )
 
+// Cut shortens a text to a number of characters.
+func Cut(text string, limit int) string {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return strings.TrimSpace(string([]rune(text)[:limit-1])) + "…"
+}
+
 // Short is the first line of a text, cut to a number of characters.
 func Short(text string, limit int) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	if utf8.RuneCountInString(line) <= limit {
-		return line
-	}
-	return strings.TrimSpace(string([]rune(line)[:limit-1])) + "…"
+	return Cut(line, limit)
 }
 
 // Capital makes the first letter large.

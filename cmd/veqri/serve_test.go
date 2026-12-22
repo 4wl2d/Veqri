@@ -147,12 +147,23 @@ func TestCoreFromStartToRestart(t *testing.T) {
 	}
 
 	// The key that the command prints opens the widget.
-	key, err := veqri(t, "widget")
-	if err != nil {
-		t.Fatal(err)
+	widget := func(command ...string) (open func() int) {
+		key, err := veqri(t, command...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func() int {
+			status, _ := call(t, client, "POST", core.URL+"/v1/widget", `{"key":"`+strings.TrimSpace(key)+`"}`)
+			return status
+		}
 	}
-	if status, body := call(t, client, "POST", core.URL+"/v1/widget", `{"key":"`+strings.TrimSpace(key)+`"}`); status != http.StatusOK || !strings.Contains(body, `"updated"`) {
-		t.Errorf("widget: %d %s", status, body)
+	old := widget("widget")
+	if status := old(); status != http.StatusOK {
+		t.Errorf("widget: %d", status)
+	}
+	// So a phone that was lost loses the widget.
+	if status := widget("widget", "--new")(); status != http.StatusOK || old() != http.StatusUnauthorized {
+		t.Errorf("a new key: %d, the old one: %d", status, old())
 	}
 
 	if _, err := veqri(t, "task", "fix it", "--project", "castle"); err == nil || !strings.Contains(message(err), "no such project") {

@@ -59,25 +59,10 @@ WHERE `+where+` ORDER BY used_at DESC NULLS LAST, name`, args...)
 		if err := json.Unmarshal([]byte(own), &project.Aliases); err != nil {
 			return nil, err
 		}
-		project.Aliases = withAliases(project.Name, project.Aliases)
 		project.LastUsed = store.NullTime(used)
 		projects = append(projects, project)
 	}
 	return projects, rows.Err()
-}
-
-// withAliases adds the ways a name is said to those the owner gave.
-func withAliases(name string, own []string) []string {
-	all := slices.Clone(own)
-	for _, alias := range aliases(name) {
-		if !slices.ContainsFunc(all, func(have string) bool { return strings.EqualFold(have, alias) }) {
-			all = append(all, alias)
-		}
-	}
-	if all == nil {
-		all = []string{}
-	}
-	return all
 }
 
 // Match implements core.Projects. rest is the whole phrase when no project is

@@ -126,6 +126,9 @@ func (s *session) message(m chatMessage) {
 		case "tool_result":
 			step, ok := s.steps[block.ToolUseID]
 			delete(s.steps, block.ToolUseID)
+			if step.kind == proto.LogCommand {
+				s.grants.Ended(step.text)
+			}
 			if ok && !s.refused[block.ToolUseID] {
 				s.events.Put(agent.Event{Kind: agent.EventLog, Log: step.kind, Text: step.text})
 			}

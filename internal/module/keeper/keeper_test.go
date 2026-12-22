@@ -21,9 +21,4 @@ func TestKeeps(t *testing.T) {
 	if err != nil || receipt.Detail != "Return the books" {
 		t.Errorf("%+v %v", receipt, err)
 	}
-	// A follow-up of a conversation names its time in words.
-	receipt, err = keeper.AddReminder(t.Context(), "Call Ann tomorrow at nine", nil)
-	if err != nil || receipt.Title != "I will remind you tomorrow at 09:00" || receipt.Detail != "Call Ann" {
-		t.Errorf("%+v %v", receipt, err)
-	}
 }

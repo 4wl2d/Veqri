@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/veqri/veqri/internal/core"
-	"github.com/veqri/veqri/internal/module/phrase"
 	"github.com/veqri/veqri/internal/module/when"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/store"
 )
@@ -43,7 +43,8 @@ type Options struct {
 	Settings  core.Settings
 	Plans     core.Plans
 	Alerts    core.Alerts
-	Connector Connector // nil when there is none
+	Connector Connector   // nil when there is none
+	Shared    func() bool // whether the phone may read its calendar; nil when nobody knows
 	Log       *slog.Logger
 }
 
@@ -187,11 +188,15 @@ func (m *Module) Events(ctx context.Context, from, to time.Time) ([]proto.Event,
 	return events, nil
 }
 
-// look reads the stored days, and asks Google for others or for a query.
+// look reads the stored days, and asks Google for others or for a query. No
+// calendar is an error, or somebody takes it for a free day.
 func (m *Module) look(ctx context.Context, from, to time.Time, query string) ([]record, error) {
 	source, _, err := m.source(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if source == none {
+		return nil, m.noCalendar()
 	}
 	today := when.Midnight(m.now())
 	if source == google && (query != "" || from.Before(today) || to.After(today.AddDate(0, 0, shownDays))) {
@@ -385,7 +390,7 @@ func (m *Module) act(ctx context.Context, _ core.Client, body json.RawMessage) (
 	case "late":
 		draft, err = m.planLate(ctx, r, source)
 	case "delete":
-		draft, err = m.planDelete(r, source)
+		draft, err = m.planDelete(ctx, r, source)
 	default:
 		err = proto.Fail(proto.BadRequest, m.text("С событием так нельзя.", "An event cannot do that."))
 	}

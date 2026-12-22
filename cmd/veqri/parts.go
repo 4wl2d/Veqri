@@ -120,22 +120,9 @@ func partsWithoutCore(ctx context.Context, e env) []console.Part {
 	log, c := quiet(), e.config
 	codexAgent := codex.New(codex.Options{Bin: c.Codex, Log: log})
 	defer codexAgent.Close()
-	var all []console.Part
-	for _, one := range []struct {
-		agent.Provider
-		signIn string
-	}{
-		{claude.New(claude.Options{Bin: c.Claude, Log: log}), "claude"},
-		{codexAgent, "codex login"},
-	} {
-		part := console.Part{ID: string(one.ID()), Title: one.Label(), State: console.Works, Text: e.text("Готов к задачам", "Ready for tasks")}
-		limited, cancel := context.WithTimeout(ctx, 20*time.Second)
-		if err := one.Check(limited); err != nil {
-			part.State = console.Wait
-			part.Text = e.text("Не установлен или без входа в аккаунт. Проверьте в терминале: ", "Not installed or not signed in. Look in a terminal: ") + one.signIn
-		}
-		cancel()
-		all = append(all, part)
+	all := []console.Part{
+		agentPart(ctx, e, claude.New(claude.Options{Bin: c.Claude, Log: log}), "claude"),
+		agentPart(ctx, e, codexAgent, "codex login"),
 	}
 	var problem error
 	server := c.Whisper
@@ -148,4 +135,23 @@ func partsWithoutCore(ctx context.Context, e env) []console.Part {
 		problem = whisper.ErrNoModel
 	}
 	return append(all, speechPart(e.lang, problem))
+}
+
+// agentPart asks an agent whether it can work. signIn is what the owner runs when
+// it cannot.
+func agentPart(ctx context.Context, e env, one agent.Provider, signIn string) console.Part {
+	part := console.Part{ID: string(one.ID()), Title: one.Label(), State: console.Works, Text: e.text("Готов к задачам", "Ready for tasks")}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	err := one.Check(ctx)
+	if err == nil {
+		return part
+	}
+	part.State = console.Wait
+	part.Text = e.text("Не установлен или без входа в аккаунт. Проверьте в терминале: ", "Not installed or not signed in. Look in a terminal: ") + signIn
+	if rules, found := errors.AsType[*agent.RulesError](err); found {
+		part.Text = e.text("Не начнёт задачу, пока команды разрешены без вопроса. Уберите разрешения из ",
+			"Starts no task while commands are allowed without a question. Remove what allows them from ") + rules.File
+	}
+	return part
 }

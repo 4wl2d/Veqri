@@ -36,7 +36,8 @@ type record struct {
 
 	Own     bool `json:"own,omitempty"`     // the owner's event, not one of a shared calendar
 	CanEdit bool `json:"canEdit,omitempty"` // time and title may change
-	Invited bool `json:"invited,omitempty"` // the owner may answer the invitation
+	Foreign bool `json:"foreign,omitempty"` // somebody else organises it, also when its guests may edit it
+	Invited bool `json:"invited,omitempty"` // and the owner may answer the invitation
 	Series  bool `json:"series,omitempty"`  // one of a repeating event
 
 	CalendarID string `json:"calendarId,omitempty"`

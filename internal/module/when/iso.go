@@ -5,6 +5,9 @@ import (
 	"time"
 )
 
+// Format asks a model for a time. The offset makes it think of the zone.
+const Format = "ISO 8601 in the owner's zone with its offset: 2026-12-25T15:00+03:00"
+
 // Stamp tells a model what time it is for the owner.
 func Stamp(now time.Time) string {
 	return now.Format("Monday 2006-01-02 15:04 -07:00")
@@ -33,5 +36,5 @@ func ISO(text string, zone *time.Location) (at time.Time, date bool, err error) 
 		}
 		return at, false, nil
 	}
-	return time.Time{}, false, fmt.Errorf("%q is not an ISO 8601 time like 2026-12-25T15:00", text)
+	return time.Time{}, false, fmt.Errorf("%q is not an ISO 8601 time like 2026-12-25T15:00+03:00", text)
 }

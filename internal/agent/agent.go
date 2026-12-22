@@ -22,11 +22,19 @@ var (
 	ErrNotOpen = errors.New("the request is no longer open")
 )
 
+// RulesError means that rules of the owner let the agent run commands outside the
+// sandbox without a question.
+type RulesError struct{ File string }
+
+func (e *RulesError) Error() string {
+	return "The rules in " + e.File + " allow commands without a question. Remove the ones that allow something, then try again."
+}
+
 type Provider interface {
 	ID() proto.AgentID
 	Label() string // "Codex", "Claude"
-	// Check reports whether the agent is installed and signed in. It starts no
-	// paid work.
+	// Check reports whether the agent can work: it is installed and signed in, and
+	// no rules of the owner are in the way. It starts no paid work.
 	Check(ctx context.Context) error
 	Open(ctx context.Context, o Options) (Session, error)
 }
@@ -38,7 +46,8 @@ type Options struct {
 	Dir string
 	// Talk is a conversation without access to files or commands.
 	Talk *Talk
-	// Resume is Session.Thread of an earlier session.
+	// Resume is Session.Thread of an earlier session with a Dir. Nothing is kept of
+	// a Talk.
 	Resume string
 	// Model and Effort are the provider's own names; "" is its default for the
 	// kind of session.

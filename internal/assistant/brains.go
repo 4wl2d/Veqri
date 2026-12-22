@@ -13,29 +13,27 @@ import (
 
 	"github.com/veqri/veqri/internal/agent"
 	"github.com/veqri/veqri/internal/proto"
-	"github.com/veqri/veqri/internal/store"
 )
 
 const (
-	speedKey    = "assistant.speed"
-	keepTimes   = 20
-	enoughTimes = 3
-	downFor     = 5 * time.Minute
-	openLimit   = 30 * time.Second
+	downFor   = 5 * time.Minute
+	openLimit = 30 * time.Second
+
+	// faster is the model that begins to answer first: with haiku the first words
+	// came after 0.6 s, or 1.4 s when it used a tool, and with gpt-6-luna after
+	// 0.8 s and 2.5 s (medians of 10 questions each).
+	faster = proto.Claude
 )
 
 var errNoBrain = errors.New("no model is available")
 
-// brains chooses the model that answers and opens its sessions. Without a choice
-// by the owner it is the one that has been faster to its first words on this
-// computer.
+// brains chooses the model that answers and opens its sessions: the owner's
+// choice or the faster one, and the other while that one fails.
 type brains struct {
 	agents []agent.Provider
-	store  *store.Store
 	log    *slog.Logger
 
 	mu       sync.Mutex
-	speed    speed
 	failures map[proto.AgentID]failures
 	open     map[*talk]bool
 }
@@ -45,39 +43,17 @@ type failures struct {
 	last  time.Time
 }
 
-// speed is kept in the store.
-type speed struct {
-	Best  proto.AgentID             `json:"best"`
-	Times map[proto.AgentID][]int64 `json:"times"` // milliseconds, newest last
+func newBrains(agents []agent.Provider, log *slog.Logger) *brains {
+	return &brains{agents: agents, log: log, failures: map[proto.AgentID]failures{}, open: map[*talk]bool{}}
 }
 
-func newBrains(agents []agent.Provider, s *store.Store, log *slog.Logger) *brains {
-	b := &brains{agents: agents, store: s, log: log, failures: map[proto.AgentID]failures{}, open: map[*talk]bool{}}
-	if _, err := s.Get(context.Background(), speedKey, &b.speed); err != nil {
-		log.Warn("the measured times of the models are lost", "error", err)
-	}
-	b.speed.Best = cmp.Or(b.speed.Best, proto.Codex)
-	if b.speed.Times == nil {
-		b.speed.Times = map[proto.AgentID][]int64{}
-	}
-	return b
-}
-
-// order lists the models, the one to use first. With trial a model that was
-// hardly measured gets its turn once the best one is known well enough.
-func (b *brains) order(setting string, trial bool) []agent.Provider {
+// order lists the models, the one to use first.
+func (b *brains) order(setting string) []agent.Provider {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	first := proto.AgentID(setting)
 	if setting == "auto" {
-		first = b.speed.Best
-		if trial && len(b.speed.Times[first]) >= enoughTimes {
-			for _, p := range b.agents {
-				if len(b.speed.Times[p.ID()]) < enoughTimes {
-					first = p.ID()
-				}
-			}
-		}
+		first = faster
 	}
 	rank := func(p agent.Provider) int {
 		n := 0
@@ -95,19 +71,19 @@ func (b *brains) order(setting string, trial bool) []agent.Provider {
 }
 
 func (b *brains) first(setting string) proto.AgentID {
-	if order := b.order(setting, false); len(order) > 0 {
+	if order := b.order(setting); len(order) > 0 {
 		return order[0].ID()
 	}
-	return proto.Codex
+	return faster
 }
 
 // start opens a session with the first model that is ready.
-func (b *brains) start(ctx context.Context, setting string, trial bool, options agent.Talk) (*talk, error) {
+func (b *brains) start(ctx context.Context, setting string, options agent.Talk) (*talk, error) {
 	errs := []error{errNoBrain}
 	b.mu.Lock()
 	before := maps.Clone(b.failures)
 	b.mu.Unlock()
-	for _, p := range b.order(setting, trial) {
+	for _, p := range b.order(setting) {
 		t, err := b.startWith(ctx, p, options)
 		if err == nil {
 			t.setting, t.failures = setting, before[p.ID()].count
@@ -127,6 +103,9 @@ func (b *brains) startWith(ctx context.Context, p agent.Provider, options agent.
 	ctx, cancel := context.WithCancel(ctx)
 	limit := time.AfterFunc(openLimit, cancel)
 	err := p.Check(ctx)
+	if _, ok := errors.AsType[*agent.RulesError](err); ok {
+		err = nil // a conversation runs no commands
+	}
 	var session agent.Session
 	if err == nil {
 		session, err = p.Open(ctx, agent.Options{Talk: &options})
@@ -181,30 +160,4 @@ func (b *brains) stale(t *talk) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.failures[t.agent].count != t.failures
-}
-
-// measured remembers how long the first words took and moves to another model
-// when that one is clearly faster.
-func (b *brains) measured(ctx context.Context, id proto.AgentID, took time.Duration) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	times := append(b.speed.Times[id], took.Milliseconds())
-	b.speed.Times[id] = times[max(0, len(times)-keepTimes):]
-	best := b.speed.Times[b.speed.Best]
-	for other, times := range b.speed.Times {
-		if len(best) < enoughTimes || len(times) < enoughTimes {
-			continue
-		}
-		if now, then := median(times), median(best); now*4 < then*3 && then-now > 300 {
-			b.speed.Best, best = other, times
-		}
-	}
-	if err := b.store.Put(ctx, speedKey, b.speed); err != nil {
-		b.log.Warn("save the measured times", "error", err)
-	}
-}
-
-func median(times []int64) int64 {
-	sorted := slices.Sorted(slices.Values(times))
-	return sorted[len(sorted)/2]
 }

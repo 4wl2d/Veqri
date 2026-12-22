@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -111,7 +110,7 @@ func (s service) forecast(ctx context.Context, where place) (*report, error) {
 	return r, nil
 }
 
-// city finds a city by a spoken name, also in the form "в Казани".
+// city finds the largest city of this name.
 func (s service) city(ctx context.Context, name string, lang proto.Lang) (place, error) {
 	type found struct {
 		Name       string  `json:"name"`
@@ -119,28 +118,23 @@ func (s service) city(ctx context.Context, name string, lang proto.Lang) (place,
 		Lon        float64 `json:"longitude"`
 		Population int     `json:"population"`
 	}
+	var got struct {
+		Results []found `json:"results"`
+	}
+	err := s.get(ctx, "https://geocoding-api.open-meteo.com/v1/search",
+		url.Values{"name": {name}, "count": {"10"}, "language": {string(lang)}}, &got)
+	if err != nil {
+		return place{}, err
+	}
 	var best found
-	for _, name := range nominatives(name) {
-		var got struct {
-			Results []found `json:"results"`
+	for _, one := range got.Results {
+		// The search also returns names that only begin alike, and names in
+		// other languages: a "Berlin" is answered with "Берлин".
+		if isRussian(name) && !strings.EqualFold(plain(one.Name), plain(name)) && lang == proto.Russian {
+			continue
 		}
-		err := s.get(ctx, "https://geocoding-api.open-meteo.com/v1/search",
-			url.Values{"name": {name}, "count": {"10"}, "language": {string(lang)}}, &got)
-		if err != nil {
-			return place{}, err
-		}
-		for _, one := range got.Results {
-			// The search also returns names that only begin alike, and names in
-			// other languages: a "Berlin" is answered with "Берлин".
-			if isRussian(name) && !strings.EqualFold(plain(one.Name), plain(name)) && lang == proto.Russian {
-				continue
-			}
-			if best.Name == "" || one.Population > best.Population {
-				best = one
-			}
-		}
-		if best.Population > 50_000 {
-			break
+		if best.Name == "" || one.Population > best.Population {
+			best = one
 		}
 	}
 	if best.Name == "" {
@@ -153,89 +147,4 @@ func plain(name string) string { return strings.ReplaceAll(strings.ToLower(name)
 
 func isRussian(name string) bool {
 	return strings.ContainsFunc(name, func(r rune) bool { return r >= 'А' && r <= 'я' })
-}
-
-var irregular = map[string]string{
-	"питере": "Санкт-Петербург", "питер": "Санкт-Петербург", "спб": "Санкт-Петербург",
-	"петербурге": "Санкт-Петербург", "петербург": "Санкт-Петербург", "орле": "Орёл", "мск": "Москва",
-}
-
-// ending replaces the end of a word after "в" with the ends it may have in the
-// nominative. The first match counts, so longer ends come first.
-type ending struct {
-	end string
-	to  []string
-}
-
-var nounEnds = []ending{
-	{"ии", []string{"ия", "ии"}}, // Софии, Тбилиси is not affected
-	{"ове", []string{"ов", "ово"}},
-	{"еве", []string{"ев", "ево"}},
-	{"ине", []string{"ин", "ина", "ино"}},
-	{"ае", []string{"ай"}},
-	{"ое", []string{"ой", "ое"}},
-	{"ле", []string{"ль", "ла", "л", "ле"}}, // Ярославле, Туле
-	{"е", []string{"", "а", "е"}},
-	{"и", []string{"ь", "и", "я"}},
-	{"ках", []string{"ки"}},
-	{"щах", []string{"щи"}},
-	{"ах", []string{"ы", "и"}},
-	{"у", []string{"", "у"}},
-}
-
-var adjectiveEnds = []ending{
-	{"нем", []string{"ний"}},
-	{"ком", []string{"кий"}},
-	{"ом", []string{"ый", "ой"}},
-	{"ой", []string{"ая"}},
-	{"ых", []string{"ые"}},
-	{"их", []string{"ие"}},
-}
-
-// nominatives guesses what "в Нижнем Новгороде" is called on a map. The name as
-// it was heard always stays among the guesses.
-func nominatives(name string) []string {
-	if known, ok := irregular[strings.ToLower(name)]; ok {
-		return []string{known}
-	}
-	if !isRussian(name) {
-		return []string{name}
-	}
-	words := strings.Fields(name)
-	last := len(words) - 1
-	for i := range last {
-		if changed := swap(words[i], adjectiveEnds); len(changed) > 0 {
-			words[i] = changed[0]
-		}
-	}
-	// Only the first part of "Ростове-на-Дону" changes, and only the last one of
-	// "Санкт-Петербурге".
-	head, noun, tail := "", words[last], ""
-	if i := strings.Index(noun, "-на-"); i > 0 {
-		noun, tail = noun[:i], noun[i:]
-	} else if i := strings.LastIndex(noun, "-"); i > 0 {
-		head, noun = noun[:i+1], noun[i+1:]
-	}
-	var guesses []string
-	for _, changed := range swap(noun, nounEnds) {
-		words[last] = head + changed + tail
-		guesses = append(guesses, strings.Join(words, " "))
-	}
-	if !slices.Contains(guesses, name) {
-		guesses = append(guesses, name)
-	}
-	return guesses
-}
-
-func swap(word string, ends []ending) []string {
-	for _, e := range ends {
-		if stem, ok := strings.CutSuffix(word, e.end); ok && len([]rune(stem)) > 1 {
-			var changed []string
-			for _, to := range e.to {
-				changed = append(changed, stem+to)
-			}
-			return changed
-		}
-	}
-	return nil
 }

@@ -52,7 +52,7 @@ func TestLiveWork(t *testing.T) {
 	if r := asked.Request; r.Kind != proto.RequestNetwork || !strings.Contains(r.Detail, "example.com") || r.Risky {
 		t.Fatalf("request = %+v", r)
 	}
-	clitest.Answer(t, s, asked.Request, agent.ChoiceOnce)
+	clitest.Answer(t, s, asked.Request, agent.ChoiceSession)
 	done, _ = clitest.Next(t, s, clitest.LiveLimit, agent.EventDone, agent.EventRequest)
 	if done.Kind != agent.EventDone || !strings.Contains(done.Text, "200") {
 		t.Fatalf("after the host was allowed: %+v", done)
@@ -97,7 +97,8 @@ func TestLiveWork(t *testing.T) {
 }
 
 func TestLiveClose(t *testing.T) {
-	clitest.NothingLeft(t, clitest.Open(t, live(t), agent.Options{Dir: clitest.Repository(t), Model: "haiku", Effort: "low"}))
+	dir := clitest.Repository(t)
+	clitest.NothingLeft(t, clitest.Open(t, live(t), agent.Options{Dir: dir, Model: "haiku", Effort: "low"}), dir)
 }
 
 func TestLiveTalk(t *testing.T) { clitest.Talk(t, live(t)) }

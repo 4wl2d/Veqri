@@ -53,6 +53,10 @@ func TestSearchFindsOtherForms(t *testing.T) {
 		"Рецепт: мёд, лимон и имбирь",
 		"Лена любит зелёный чай",
 		"Код от подъезда 4512",
+		"Идеи для подарка маме",
+		"Рынок открыт до пяти",
+		"Окно в спальне не закрывается",
+		"Две чашки и сумки взять на дачу",
 		"Meeting room is on the third floor",
 	} {
 		add(t, m, text)
@@ -63,6 +67,11 @@ func TestSearchFindsOtherForms(t *testing.T) {
 		"медом":                   "Рецепт: мёд, лимон и имбирь",
 		"что любит Лена":          "Лена любит зелёный чай",
 		"зеленого чая":            "Лена любит зелёный чай",
+		"подарок":                 "Идеи для подарка маме",
+		"рынки":                   "Рынок открыт до пяти",
+		"окон":                    "Окно в спальне не закрывается",
+		"чашек":                   "Две чашки и сумки взять на дачу",
+		"сумок":                   "Две чашки и сумки взять на дачу",
 		"4512":                    "Код от подъезда 4512",
 		"meetings":                "Meeting room is on the third floor",
 		"Лене подарить лимон":     "", // some of the words: both notes
@@ -111,12 +120,14 @@ func TestTalkSavesOrFinds(t *testing.T) {
 	if got := bus.Changes(); !slices.Contains(got, "view:notes") || !slices.Contains(got, "modules") {
 		t.Errorf("changed %v", got)
 	}
-	result, err := m.Talk(t.Context(), proto.VoiceContext{Path: "notes"}, "Найди заметку про ключи.")
-	if err != nil || result.Open == nil || result.Open.ID != "notes/find/ключи" {
-		t.Fatalf("%+v %v", result, err)
-	}
-	if rows := view(t, m, result.Open.ID).Rows; len(rows) != 1 || rows[0].Title != "Ключи у соседа" {
-		t.Errorf("found %+v", rows)
+	for _, said := range []string{"Найди заметку про ключи.", "Что я записывал про ключи?", "What did I write about ключи?"} {
+		result, err := m.Talk(t.Context(), proto.VoiceContext{Path: "notes"}, said)
+		if err != nil || result.Open == nil || result.Open.ID != "notes/find/ключи" {
+			t.Fatalf("%q: %+v %v", said, result, err)
+		}
+		if rows := view(t, m, result.Open.ID).Rows; len(rows) != 1 || rows[0].Title != "Ключи у соседа" {
+			t.Errorf("%q found %+v", said, rows)
+		}
 	}
 	for _, said := range []string{"", "  ", "запиши"} {
 		if _, err := m.Talk(t.Context(), proto.VoiceContext{Path: "notes"}, said); code(err) != proto.BadRequest {

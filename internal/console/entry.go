@@ -35,7 +35,8 @@ type entry struct {
 func (e *entry) newCode() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.code, e.until = rand.Text(), time.Now().Add(codeLife)
+	// Round drops the monotonic reading: the code gets old while the computer sleeps, too.
+	e.code, e.until = rand.Text(), time.Now().Round(0).Add(codeLife)
 	return e.code
 }
 

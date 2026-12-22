@@ -28,7 +28,6 @@ type Options struct {
 	Hub      http.Handler // /v1/link
 	Registry *pairing.Registry
 	Origin   func() string // address for paired devices, "" while there is none
-	Version  string
 	Log      *slog.Logger
 
 	// A nil handler turns its routes off.
@@ -120,7 +119,7 @@ func isLoopbackName(host string) bool {
 }
 
 func (o Options) health(w http.ResponseWriter, _ *http.Request) {
-	answer(w, http.StatusOK, map[string]any{"ok": true, "version": o.Version})
+	answer(w, http.StatusOK, map[string]any{"ok": true, "version": core.Version})
 }
 
 // Any page may try to pair: it needs the code, and the answer sets no cookie.
@@ -144,7 +143,8 @@ func (o Options) pair(w http.ResponseWriter, r *http.Request) {
 	}
 	var paired proto.Paired
 	if err == nil {
-		paired, err = o.Registry.Pair(r.Context(), pair)
+		address, _, _ := net.SplitHostPort(r.RemoteAddr)
+		paired, err = o.Registry.Pair(r.Context(), address, pair)
 	}
 	switch {
 	case err == nil:

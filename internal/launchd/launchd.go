@@ -26,9 +26,12 @@ type Agent struct {
 	Path    string // PATH for the core and the agents it starts
 }
 
-// plist runs the core below caffeinate, so a Mac on power does not fall asleep
-// and stays reachable. caffeinate replaces itself with the core, which
-// therefore gets launchd's signals directly.
+// plist runs the core below caffeinate -s, so a Mac on power does not fall
+// asleep and stays reachable; on battery it sleeps as usual. caffeinate replaces
+// itself with the core, which therefore gets launchd's signals directly.
+//
+// It sets no Umask: the agents would inherit it, and other users and programs
+// could not read what they write in a project. The core closes its own files.
 func (a Agent) plist() []byte {
 	var b bytes.Buffer
 	text := func(s string) string {
@@ -44,7 +47,7 @@ func (a Agent) plist() []byte {
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/caffeinate</string>
-    <string>-is</string>
+    <string>-s</string>
     <string>%s</string>
     <string>serve</string>
   </array>
@@ -57,7 +60,6 @@ func (a Agent) plist() []byte {
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Interactive</string>
   <key>ExitTimeOut</key><integer>15</integer>
-  <key>Umask</key><integer>63</integer>
   <key>StandardOutPath</key><string>/dev/null</string>
   <key>StandardErrorPath</key><string>%s</string>
 </dict>

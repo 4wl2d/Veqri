@@ -36,6 +36,8 @@ func newCode(t *testing.T, r *Registry) string {
 	return code
 }
 
+const phone = "192.0.2.7" // where the devices of these tests are
+
 func request(code string) proto.Pair {
 	return proto.Pair{Code: code, Name: "Очки", Role: proto.RoleGlasses}
 }
@@ -52,7 +54,7 @@ func TestPairedDeviceCanSignInUntilRevoked(t *testing.T) {
 	ctx := t.Context()
 	r, s := open(t)
 	code := newCode(t, r)
-	paired, err := r.Pair(ctx, request(code[:4]+" "+code[4:]))
+	paired, err := r.Pair(ctx, phone, request(code[:4]+" "+code[4:]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,36 +92,36 @@ func TestCodeWorksOnceAndForTenMinutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		r, _ := open(t)
-		if _, err := r.Pair(ctx, request("12345678")); !errors.Is(err, ErrCode) {
+		if _, err := r.Pair(ctx, phone, request("12345678")); !errors.Is(err, ErrCode) {
 			t.Errorf("no code was made: %v", err)
 		}
 
 		used := newCode(t, r)
-		if _, err := r.Pair(ctx, request(used)); err != nil {
+		if _, err := r.Pair(ctx, phone, request(used)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.Pair(ctx, request(used)); !errors.Is(err, ErrCode) {
+		if _, err := r.Pair(ctx, phone, request(used)); !errors.Is(err, ErrCode) {
 			t.Errorf("used code: %v", err)
 		}
 
 		replaced, code := newCode(t, r), newCode(t, r)
-		if _, err := r.Pair(ctx, request(replaced)); replaced != code && !errors.Is(err, ErrCode) {
+		if _, err := r.Pair(ctx, phone, request(replaced)); replaced != code && !errors.Is(err, ErrCode) {
 			t.Errorf("replaced code: %v", err)
 		}
 		time.Sleep(10*time.Minute - time.Second)
-		if _, err := r.Pair(ctx, request(code)); err != nil {
+		if _, err := r.Pair(ctx, phone, request(code)); err != nil {
 			t.Errorf("code just before its end: %v", err)
 		}
 
 		late := newCode(t, r)
 		time.Sleep(10 * time.Minute)
-		if _, err := r.Pair(ctx, request(late)); !errors.Is(err, ErrCode) {
+		if _, err := r.Pair(ctx, phone, request(late)); !errors.Is(err, ErrCode) {
 			t.Errorf("expired code: %v", err)
 		}
 	})
 }
 
-func TestFiveWrongCodesLockPairingForAMinute(t *testing.T) {
+func TestFiveWrongCodesLockTheirAddressForAMinute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		r, _ := open(t)
@@ -128,7 +130,7 @@ func TestFiveWrongCodesLockPairingForAMinute(t *testing.T) {
 		// Four a minute never lock.
 		for range 3 {
 			for range 4 {
-				if _, err := r.Pair(ctx, request(wrong(code))); !errors.Is(err, ErrCode) {
+				if _, err := r.Pair(ctx, phone, request(wrong(code))); !errors.Is(err, ErrCode) {
 					t.Fatal(err)
 				}
 			}
@@ -139,7 +141,7 @@ func TestFiveWrongCodesLockPairingForAMinute(t *testing.T) {
 		var all sync.WaitGroup
 		for range cap(results) {
 			all.Go(func() {
-				_, err := r.Pair(ctx, request(wrong(code)))
+				_, err := r.Pair(ctx, phone, request(wrong(code)))
 				results <- err
 			})
 		}
@@ -158,12 +160,21 @@ func TestFiveWrongCodesLockPairingForAMinute(t *testing.T) {
 		}
 
 		time.Sleep(time.Minute - time.Second)
-		if _, err := r.Pair(ctx, request(code)); !errors.Is(err, ErrLocked) {
+		if _, err := r.Pair(ctx, phone, request(code)); !errors.Is(err, ErrLocked) {
 			t.Errorf("right code while locked: %v", err)
 		}
 		time.Sleep(time.Second)
-		if _, err := r.Pair(ctx, request(code)); err != nil {
+		if _, err := r.Pair(ctx, phone, request(code)); err != nil {
 			t.Errorf("right code after the lock: %v", err)
+		}
+
+		// Nobody else has to wait.
+		code = newCode(t, r)
+		for range 6 {
+			_, _ = r.Pair(ctx, "127.0.0.1", request(wrong(code)))
+		}
+		if _, err := r.Pair(ctx, phone, request(code)); err != nil {
+			t.Errorf("right code while a web page guesses: %v", err)
 		}
 	})
 }
@@ -181,11 +192,11 @@ func TestBadPairRequestsAreNotGuesses(t *testing.T) {
 		{Code: code, Name: "Очки", Role: proto.RoleConsole},
 		{Code: code, Name: "Очки"},
 	} {
-		if _, err := r.Pair(t.Context(), p); !errors.Is(err, ErrRequest) {
+		if _, err := r.Pair(t.Context(), phone, p); !errors.Is(err, ErrRequest) {
 			t.Errorf("%+v: %v", p, err)
 		}
 	}
-	if _, err := r.Pair(t.Context(), request(code)); err != nil {
+	if _, err := r.Pair(t.Context(), phone, request(code)); err != nil {
 		t.Error(err)
 	}
 }
@@ -227,7 +238,7 @@ func TestSeenIsWrittenOnceAMinute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		r, _ := open(t)
-		paired, err := r.Pair(ctx, request(newCode(t, r)))
+		paired, err := r.Pair(ctx, phone, request(newCode(t, r)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,11 +276,11 @@ func TestFailedDatabaseIsNotAWrongCode(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for range 6 {
-		if _, err := r.Pair(ctx, request(code)); err == nil || errors.Is(err, ErrCode) || errors.Is(err, ErrLocked) {
+		if _, err := r.Pair(ctx, phone, request(code)); err == nil || errors.Is(err, ErrCode) || errors.Is(err, ErrLocked) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.Pair(t.Context(), request(code)); err != nil {
+	if _, err := r.Pair(t.Context(), phone, request(code)); err != nil {
 		t.Error(err)
 	}
 	if _, err := r.Authenticate(ctx, "token"); err == nil || errors.Is(err, ErrUnknown) {

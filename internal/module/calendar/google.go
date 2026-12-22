@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	callLimit = 30 * time.Second
-	pages     = 10
-	batch     = 10 // how many events batch_read_event reads
+	callLimit  = 30 * time.Second
+	guestLimit = 5 * time.Second // while the owner waits for a plan
+	pages      = 10
+	batch      = 10 // how many events batch_read_event reads
 )
 
 // errRefused means that Google answered and did not do it.
@@ -216,10 +217,11 @@ func (e googleEvent) record(c googleCalendar, zone *time.Location) (r record, ok
 	if !c.Primary {
 		r.Calendar = c.Summary
 	}
-	r.CanEdit = c.writable() && !e.Locked && e.Type != "birthday" && (e.Organizer == nil || e.Organizer.Self || e.GuestsEdit)
+	r.Foreign = e.Organizer != nil && !e.Organizer.Self
+	r.CanEdit = c.writable() && !e.Locked && e.Type != "birthday" && (!r.Foreign || e.GuestsEdit)
 	if e.Response != "" { // there are guests, who are read separately
 		r.Etag = e.Etag
-		r.Invited = c.Primary && !r.CanEdit
+		r.Invited = c.Primary && r.Foreign
 	}
 	r.Day, r.Until = e.StartDate, e.EndDate
 	if _, err := time.Parse(time.DateOnly, e.Start); r.Day == "" && err == nil {

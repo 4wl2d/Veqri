@@ -40,9 +40,10 @@ type item struct {
 			Move string `json:"move_path"`
 		} `json:"kind"`
 	} `json:"changes"`
-	Server string `json:"server"`
-	Tool   string `json:"tool"`
-	Query  string `json:"query"`
+	Server string    `json:"server"`
+	Tool   string    `json:"tool"`
+	Result *struct{} `json:"result"` // of the tool
+	Query  string    `json:"query"`
 }
 
 // action is what Codex makes of a part of a command.
@@ -130,7 +131,9 @@ func (s *session) notify(m message) {
 	defer s.mu.Unlock()
 	switch m.Method {
 	case "turn/started":
-		s.running, s.turn = true, params.Turn.ID
+		// The answer to the last question, or another text instead of it, has arrived.
+		s.withdraw(s.asked)
+		s.running, s.turn, s.held = true, params.Turn.ID, nil
 	case "item/agentMessage/delta":
 		s.events.Put(agent.Event{Kind: agent.EventDelta, Text: params.Delta})
 	case "item/started":
@@ -207,8 +210,11 @@ func (s *session) ended(i item) {
 		return
 	}
 	delete(s.steps, i.ID)
-	if i.Status == "declined" {
-		return
+	if i.Type == "commandExecution" {
+		s.grants.Ended(cli.Unwrap(i.Command))
+	}
+	if i.Status == "declined" || i.Type == "mcpToolCall" && i.Status == "failed" && i.Result == nil {
+		return // the owner refused, so it did not run
 	}
 	step := describe(i, s.options.Dir)
 	for _, text := range step.texts {
@@ -412,11 +418,8 @@ func (s *session) describeRequest(method string, params requestParams) *openRequ
 		return &openRequest{
 			AgentRequest: cli.NewRequest(proto.AgentRequest{Kind: proto.RequestOther, Detail: params.toolCall(), Risky: true}),
 			reply: func(choice string, _ []proto.QuestionAnswer) any {
-				switch {
-				case allows(choice):
+				if allows(choice) {
 					return map[string]any{"action": "accept", "content": struct{}{}}
-				case choice == agent.ChoiceStop:
-					return map[string]any{"action": "cancel"}
 				}
 				return map[string]any{"action": "decline"}
 			},
@@ -469,12 +472,8 @@ func allows(choice string) bool { return choice == agent.ChoiceOnce || choice ==
 // decision answers a request about a command or a change. What is allowed for
 // the session is remembered here, see cli.Grants.
 func decision(choice string, _ []proto.QuestionAnswer) any {
-	word := "decline"
-	switch {
-	case allows(choice):
-		word = "accept"
-	case choice == agent.ChoiceStop:
-		word = "cancel"
+	if allows(choice) {
+		return map[string]string{"decision": "accept"}
 	}
-	return map[string]string{"decision": word}
+	return map[string]string{"decision": "decline"}
 }

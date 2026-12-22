@@ -19,7 +19,6 @@ import (
 var _ interface {
 	core.Module
 	core.Viewer
-	core.Talker
 	core.Tooler
 	core.HomePart
 	core.Runner
@@ -45,16 +44,36 @@ func (f *fixture) restart() {
 	f.Module = New(f.db, f.bus, &moduletest.Settings{Lang: proto.Russian}, f.alerts)
 }
 
-func (f *fixture) talk(said, row string) proto.Receipt {
+// add saves a reminder for a time from now, or for no time at all.
+func (f *fixture) add(text string, in time.Duration) {
 	f.t.Helper()
-	result, err := f.Talk(f.t.Context(), proto.VoiceContext{Path: "reminders", Row: row}, said)
-	if err != nil {
-		f.t.Fatalf("%q: %v", said, err)
+	var due *time.Time
+	if in > 0 {
+		due = new(time.Now().Add(in))
 	}
-	if result.Receipt == nil || result.Text != said || result.Receipt.Open.ID != "reminders" {
-		f.t.Fatalf("%q: %+v", said, result)
+	if _, err := f.AddReminder(f.t.Context(), text, due); err != nil {
+		f.t.Fatal(err)
 	}
-	return *result.Receipt
+}
+
+// tool calls a tool the way the assistant does and returns what it is told.
+func (f *fixture) tool(name, args string) string {
+	f.t.Helper()
+	for _, tool := range f.Tools() {
+		if tool.Name != name {
+			continue
+		}
+		if !json.Valid(tool.Schema) {
+			f.t.Errorf("%s: bad schema", name)
+		}
+		result, err := tool.Call(f.t.Context(), json.RawMessage(args))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		return result.Text
+	}
+	f.t.Fatalf("no tool %s", name)
+	return ""
 }
 
 func (f *fixture) view() proto.View {
@@ -86,29 +105,30 @@ func bubble(t *testing.T, fn func(t *testing.T)) {
 	})
 }
 
-func TestTalkUnderstandsTheTime(t *testing.T) {
+func TestAddReminder(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		f := open(t)
-		for _, c := range []struct{ said, title, text string }{
-			{"напомни завтра в девять позвонить маме", "Напомню завтра в 09:00", "Позвонить маме"},
-			{"Напомни мне через час, что нужно выключить духовку.", "Напомню сегодня в 13:00", "Нужно выключить духовку"},
-			{"поставь напоминание на пять вечера: полить цветы", "Напомню сегодня в 17:00", "Полить цветы"},
-			{"remind me to call mum tomorrow at nine", "Напомню завтра в 09:00", "Call mum"},
-			{"remind me on monday to call mum", "Напомню пн 3 янв в 09:00", "Call mum"},
-			{"купить лампочки", "Добавлено в дела", "Купить лампочки"},
-			{"напомни завтра в девять", "Напомню завтра в 09:00", "Напоминание"},
-			{"каждый день в девять вечера пить витамины", "Напомню сегодня в 21:00", "Каждый день пить витамины\nОдин раз: повторять я не умею."},
+		evening := time.Now().Add(9 * time.Hour)
+		for _, c := range []struct {
+			text          string
+			due           *time.Time
+			title, detail string
+		}{
+			{" полить цветы", &evening, "Напомню сегодня в 21:00", "Полить цветы"},
+			{"купить лампочки", nil, "Добавлено в дела", "Купить лампочки"},
+			{"Каждый день пить витамины", &evening, "Напомню сегодня в 21:00", "Каждый день пить витамины\nОдин раз: повторять я не умею."},
 		} {
-			if got := f.talk(c.said, ""); got.Title != c.title || got.Detail != c.text {
-				t.Errorf("%q: %q %q, want %q %q", c.said, got.Title, got.Detail, c.title, c.text)
+			got, err := f.AddReminder(t.Context(), c.text, c.due)
+			if err != nil || got.Title != c.title || got.Detail != c.detail || got.Open.ID != "reminders" {
+				t.Errorf("%q: %+v %v", c.text, got, err)
 			}
 		}
 		if got := f.bus.Changes(); !slices.Equal(got, []string{"modules", "now", "view:reminders"}) {
 			t.Errorf("changed %v", got)
 		}
-		for _, said := range []string{"", "напомни", "напомни сегодня в девять утра позвонить", strings.Repeat("я", maxText+1)} {
-			if _, err := f.Talk(t.Context(), proto.VoiceContext{}, said); code(err) != proto.BadRequest {
-				t.Errorf("%.40q: %v", said, err)
+		for _, text := range []string{" ", strings.Repeat("я", maxText+1)} {
+			if _, err := f.AddReminder(t.Context(), text, nil); code(err) != proto.BadRequest {
+				t.Errorf("%.40q: %v", text, err)
 			}
 		}
 	})
@@ -120,10 +140,10 @@ func TestViewOrderAndLabels(t *testing.T) {
 		if empty := f.view(); empty.Empty == "" || empty.Talk == "" || len(empty.Rows)+len(empty.Actions) != 0 {
 			t.Errorf("empty: %+v", empty)
 		}
-		f.talk("купить лампочки", "")
-		f.talk("в понедельник в 10 собрание", "")
-		f.talk("завтра в девять позвонить", "")
-		f.talk("через 10 минут выйти", "")
+		f.add("купить лампочки", 0)
+		f.add("собрание", 46*time.Hour)
+		f.add("позвонить", 21*time.Hour)
+		f.add("выйти", 10*time.Minute)
 		time.Sleep(15 * time.Minute)
 		var got []string
 		for _, row := range f.view().Rows {
@@ -156,7 +176,7 @@ func TestViewOrderAndLabels(t *testing.T) {
 func TestUndoTakesBackTheLastChange(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		f := open(t)
-		f.talk("завтра в девять позвонить маме", "")
+		f.add("позвонить маме", 21*time.Hour)
 		id := f.view().Rows[0].ID
 		label := func() string {
 			actions := f.view().Actions
@@ -187,7 +207,7 @@ func TestUndoTakesBackTheLastChange(t *testing.T) {
 			t.Errorf("undone twice: %v", err)
 		}
 
-		f.talk("купить лампочки", "")
+		f.add("купить лампочки", 0)
 		if err := f.act("undo", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -195,7 +215,7 @@ func TestUndoTakesBackTheLastChange(t *testing.T) {
 			t.Errorf("the added one stays: %+v", rows)
 		}
 
-		f.talk("купить лампочки", "")
+		f.add("купить лампочки", 0)
 		time.Sleep(11 * time.Minute)
 		if err := f.act("undo", ""); code(err) != proto.Expired || label() != "" {
 			t.Errorf("undone too late: %v", err)
@@ -209,32 +229,67 @@ func TestUndoTakesBackTheLastChange(t *testing.T) {
 	})
 }
 
-func TestPostponeByVoice(t *testing.T) {
+func TestChangeByID(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		f := open(t)
-		f.talk("в 13:00 выйти", "")
+		f.add("выйти", time.Hour)
 		id := f.view().Rows[0].ID
-		for _, c := range []struct{ said, title string }{
-			{"отложи на полчаса", "Напомню сегодня в 13:30"},
-			{"перенеси на завтра в девять", "Напомню завтра в 09:00"},
-			{"отложи на два дня.", "Напомню вт 4 янв в 09:00"},
-			{"move it to friday at 5 pm", "Напомню пт 7 янв в 17:00"},
+		row := func() string {
+			row := f.view().Rows[0]
+			return strings.Join([]string{row.Lead, row.Title, row.Meta}, "|")
+		}
+		for _, c := range []struct{ args, told, row string }{
+			{`"due":"2000-01-01T13:30+00:00"`, "Saved for Saturday 2000-01-01 13:30 +00:00.", "13:30|Выйти|сегодня"},
+			{`"text":"выйти из дома"`, "Saved for Saturday 2000-01-01 13:30 +00:00.", "13:30|Выйти из дома|сегодня"},
+			{`"due":"2000-01-04","text":"выйти"`, "Saved for Tuesday 2000-01-04 09:00 +00:00.", "09:00|Выйти|вт 4 янв"},
+			{`"due":"2000-01-01T09:00"`, "Not saved: 2000-01-01T09:00 is in the past. It is Saturday 2000-01-01 12:00 +00:00.", "09:00|Выйти|вт 4 янв"},
 		} {
-			if got := f.talk(c.said, id); got.Title != c.title || got.Detail != "Выйти" {
-				t.Errorf("%q: %+v, want %q", c.said, got, c.title)
+			if got := f.tool("reminder_add", `{"id":"`+id+`",`+c.args+`}`); got != c.told || row() != c.row {
+				t.Errorf("%s: %q, %q", c.args, got, row())
 			}
 		}
-		if err := f.act("undo", ""); err != nil {
+		if len(f.view().Rows) != 1 {
+			t.Errorf("a change added a reminder: %+v", f.view().Rows)
+		}
+		if label := f.view().Actions[0].Label; label != "Вернуть как было: Выйти из дома" {
+			t.Errorf("undo is called %q", label)
+		}
+		if err := f.act("undo", ""); err != nil || row() != "13:30|Выйти из дома|сегодня" {
+			t.Errorf("undo gives %q %v", row(), err)
+		}
+		if err := f.act("done", id); err != nil {
 			t.Fatal(err)
 		}
-		if row := f.view().Rows[0]; row.Meta != "вт 4 янв" {
-			t.Errorf("undo gives %+v", row)
+		f.tool("reminder_add", `{"id":"`+id+`","due":"2000-01-01T14:00"}`)
+		if row() != "14:00|Выйти из дома|сегодня" {
+			t.Errorf("a finished one with a new time: %q", row())
 		}
-		if got := f.talk("отложи деньги на отпуск", id); got.Title != "Добавлено в дела" {
-			t.Errorf("%+v", got)
+		if got := f.tool("reminder_add", `{"id":"nothing","due":"2000-01-01T14:00"}`); got != "Nothing changed: Этого напоминания уже нет." {
+			t.Error(got)
 		}
-		if _, err := f.Talk(t.Context(), proto.VoiceContext{Row: id}, "перенеси на сегодня в 9 утра"); code(err) != proto.BadRequest {
-			t.Errorf("into the past: %v", err)
+	})
+}
+
+// A new text for a reminder that has called does not make it call again.
+func TestChangeOfTheTextIsQuiet(t *testing.T) {
+	bubble(t, func(t *testing.T) {
+		f := open(t)
+		go f.Run(t.Context())
+		f.add("выйти", time.Minute)
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		f.alerts.Raised()
+		id := f.view().Rows[0].ID
+		f.tool("reminder_add", `{"id":"`+id+`","text":"выйти из дома"}`)
+		synctest.Wait()
+		if raised := f.alerts.Raised(); len(raised) != 1 || raised[0].Title != "" {
+			t.Errorf("raised %+v", raised)
+		}
+		f.tool("reminder_add", `{"id":"`+id+`","due":"2000-01-01T12:10"}`)
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if raised := f.alerts.Raised(); len(raised) != 2 || raised[0].Title != "" || raised[1].Title != "Выйти из дома" {
+			t.Errorf("raised at the new time %+v", raised)
 		}
 	})
 }
@@ -251,7 +306,7 @@ func TestAlertsOnceAtTheDueTime(t *testing.T) {
 			synctest.Wait()
 		}
 		run()
-		f.talk("через 90 минут выйти", "")
+		f.add("выйти", 90*time.Minute)
 		time.Sleep(90*time.Minute - time.Second)
 		synctest.Wait()
 		if early := f.alerts.Raised(); len(early) != 0 {
@@ -280,8 +335,8 @@ func TestAlertsOnceAtTheDueTime(t *testing.T) {
 		}
 
 		// One falls due while the core is off, another one is done by then.
-		f.talk("через час полить цветы", "")
-		f.talk("через час покормить кота", "")
+		f.add("полить цветы", time.Hour)
+		f.add("покормить кота", time.Hour)
 		for _, row := range f.view().Rows {
 			if row.Title == "Покормить кота" {
 				if err := f.act("done", row.ID); err != nil {
@@ -302,7 +357,7 @@ func TestAlertsOnceAtTheDueTime(t *testing.T) {
 
 		// A failure ends Run, which starts again later: nothing is lost.
 		f.alerts.Fail(errors.New("no network"))
-		f.talk("через минуту проверить пирог", "")
+		f.add("проверить пирог", time.Minute)
 		time.Sleep(time.Minute)
 		if err := <-ended; err == nil {
 			t.Error("the failure was hidden")
@@ -321,46 +376,28 @@ func TestAlertsOnceAtTheDueTime(t *testing.T) {
 func TestTools(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		f := open(t)
-		call := func(name, args string) string {
-			t.Helper()
-			for _, tool := range f.Tools() {
-				if tool.Name != name {
-					continue
-				}
-				if !json.Valid(tool.Schema) {
-					t.Errorf("%s: bad schema", name)
-				}
-				result, err := tool.Call(t.Context(), json.RawMessage(args))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return result.Text
-			}
-			t.Fatalf("no tool %s", name)
-			return ""
-		}
 		for args, want := range map[string]string{
-			`{"text":"позвонить","due":"2000-01-02T09:00"}`:       "Saved. The owner sees: Напомню завтра в 09:00.",
-			`{"text":"купить подарок на завтра"}`:                 "Saved. The owner sees: Добавлено в дела.",
+			`{"text":"позвонить","due":"2000-01-02T09:00"}`:       "Saved for Sunday 2000-01-02 09:00 +00:00.",
+			`{"text":"купить подарок на завтра"}`:                 "Saved as a thing to do.",
 			`{"text":"позвонить","due":"1999-12-31T09:00"}`:       "Not saved: 1999-12-31T09:00 is in the past. It is Saturday 2000-01-01 12:00 +00:00.",
-			`{"text":"позвонить","due":"tomorrow"}`:               `Not saved: "tomorrow" is not an ISO 8601 time like 2026-12-25T15:00. It is Saturday 2000-01-01 12:00 +00:00.`,
+			`{"text":"позвонить","due":"tomorrow"}`:               `Not saved: "tomorrow" is not an ISO 8601 time like 2026-12-25T15:00+03:00. It is Saturday 2000-01-01 12:00 +00:00.`,
 			`{"text":"позвонить","due":"2000-01-02T09:00+03:00"}`: `Not saved: "2000-01-02T09:00+03:00" is not in the owner's zone, which is +00:00 then. It is Saturday 2000-01-01 12:00 +00:00.`,
 			`{"text":""}`: "Nothing changed: Скажите, о чём напомнить.",
 			`5`:           "Not saved: the arguments are not valid.",
 		} {
-			if got := call("reminder_add", args); got != want {
+			if got := f.tool("reminder_add", args); got != want {
 				t.Errorf("%s: %q, want %q", args, got, want)
 			}
 		}
-		list := call("reminders_list", "")
+		list := f.tool("reminders_list", "")
 		if !strings.Contains(list, "Sun 2000-01-02 09:00 | Позвонить") || !strings.Contains(list, "no time | Купить подарок на завтра") {
 			t.Errorf("list %q", list)
 		}
 		id, _, _ := strings.Cut(strings.Split(list, "\n")[1], " |")
-		if got := call("reminder_done", `{"id":"`+id+`"}`); got != "Marked as done." {
+		if got := f.tool("reminder_done", `{"id":"`+id+`"}`); got != "Taken off the list." {
 			t.Error(got)
 		}
-		if got := call("reminder_done", `{"id":"nothing"}`); !strings.HasPrefix(got, "Nothing changed") {
+		if got := f.tool("reminder_done", `{"id":"nothing"}`); !strings.HasPrefix(got, "Nothing changed") {
 			t.Error(got)
 		}
 	})

@@ -165,7 +165,7 @@ func (w *worker) open(ctx context.Context, cancel func()) bool {
 	}
 	w.fresh = resume == ""
 	w.s.mu.Lock()
-	w.session = o.session
+	w.session, w.idle = o.session, time.After(idleFor)
 	drain(w.stop) // nothing was sent yet, so Cancel has done all there is to do
 	w.s.mu.Unlock()
 	return true
@@ -236,10 +236,10 @@ func (w *worker) step(ctx context.Context) bool {
 }
 
 // deliver offers the texts that wait in the inbox to the agent. They are marked
-// as sent first: a crash may lose them, but never repeats them.
+// as sent first: a crash may lose them, see remind, but never repeats them.
 func (w *worker) deliver(ctx context.Context) {
 	// What is sent before a stop has gone through would be stopped too.
-	if w.sending || w.refused || w.stopping || w.hushing || len(w.stop) > 0 {
+	if w.sending || w.refused || w.stopping || w.hushing || len(w.stop) > 0 || ctx.Err() != nil {
 		return
 	}
 	text, taken, err := w.take(ctx)
@@ -255,6 +255,9 @@ func (w *worker) deliver(ctx context.Context) {
 		w.busy, w.idle, w.message, w.activity = true, nil, "", w.s.activity("", "")
 		w.moved(proto.TaskRunning)
 		w.dirty()
+	}
+	if !w.turn {
+		w.over, w.settle = nil, nil // the last turn is really over: this text begins the next
 	}
 	w.sending, w.joining = true, w.turn
 	go func() { w.sent <- delivery{taken, w.session.Send(ctx, text)} }()
@@ -302,24 +305,12 @@ AND EXISTS (SELECT 1 FROM tasks WHERE id = task_id AND `+active+`) ORDER BY rowi
 
 // recap tells a new conversation what happened in the lost one.
 func (w *worker) recap(ctx context.Context, tx *sql.Tx) (string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT text FROM task_inbox WHERE task_id = ? AND sent_at IS NOT NULL ORDER BY rowid", w.task.ID)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	var asked []string
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return "", err
-		}
-		asked = append(asked, text)
-	}
-	if err := rows.Err(); err != nil || len(asked) == 0 {
+	asked, n, err := sentTexts(ctx, tx, w.task.ID)
+	if err != nil || n == 0 {
 		return "", err
 	}
 	recap := w.s.say("Прежний разговор об этой задаче не сохранился. Раньше я просил:",
-		"The earlier conversation about this task is lost. I had asked:") + "\n" + strings.Join(asked, "\n")
+		"The earlier conversation about this task is lost. I had asked:") + "\n" + asked
 	var last string
 	err = tx.QueryRowContext(ctx, "SELECT text FROM task_log WHERE task_id = ? AND kind = 'agent' ORDER BY seq DESC LIMIT 1", w.task.ID).Scan(&last)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -433,13 +424,15 @@ func (w *worker) handle(ctx context.Context, event agent.Event) {
 		w.thread = event.Text
 		w.keepThread(ctx)
 	case agent.EventActivity:
-		w.doubt()
+		w.alive(ctx)
 		w.act(w.s.activity(event.Log, event.Text))
 	case agent.EventTool:
-		w.doubt()
+		w.alive(ctx)
 		w.act(w.s.say("Использует ", "Uses ") + shorten(oneLine(event.Text), 60))
 	case agent.EventLog:
-		w.doubt()
+		if w.settle != nil { // a step may end late, so this proves no new turn
+			w.settle = time.After(settleFor)
+		}
 		w.note(event.Log, event.Text)
 	case agent.EventDelta:
 		w.alive(ctx)
@@ -477,7 +470,7 @@ func (w *worker) handle(ctx context.Context, event agent.Event) {
 	}
 }
 
-// alive notes that the agent works on an answer. It may begin a turn by itself,
+// alive notes that the agent is at work. It may begin a turn by itself,
 // for example when a command it left in the background has finished.
 func (w *worker) alive(ctx context.Context) {
 	if w.busy {
@@ -494,14 +487,6 @@ func (w *worker) alive(ctx context.Context) {
 	}
 	w.busy, w.turn, w.idle = true, true, nil
 	w.moved(proto.TaskRunning)
-}
-
-// doubt gives an agent that still does something more time to show whether the
-// turn is over.
-func (w *worker) doubt() {
-	if w.settle != nil {
-		w.settle = time.After(settleFor)
-	}
 }
 
 func (w *worker) act(activity string) {
@@ -694,14 +679,44 @@ func (w *worker) fail(ctx context.Context, reason error) {
 		w.s.say("Скажите «продолжай», чтобы попробовать ещё раз.", "Say “go on” to try again.")))
 }
 
-// end stores how the task ended. When a text of the owner has come meanwhile,
-// the task goes on instead.
+// end stores how the task ended. Nobody would come back to this, so it goes on
+// until there is room on the disk again.
 func (w *worker) end(ctx context.Context, state proto.TaskState, text string) {
+	for {
+		stored, err := w.conclude(ctx, state, text)
+		if err == nil {
+			state = stored
+			break
+		}
+		w.s.log.Error("cannot store the end of a task", "task", w.task.ID, "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retryAfter):
+		}
+	}
+	w.busy, w.turn, w.stopping, w.over, w.message = false, false, false, nil, ""
+	w.save, w.settle, w.force, w.idle = nil, nil, nil, time.After(idleFor)
+	clear(w.requests)
+	w.moved(state)
+	if state == proto.TaskDone || state == proto.TaskFailed {
+		if text == "" {
+			text = w.task.Title
+		}
+		w.s.alert(ctx, w.task, text)
+	}
+	w.s.moveQueue()
+}
+
+// conclude returns the state that was stored. When a text of the owner has come
+// meanwhile, the task goes on instead of ending.
+func (w *worker) conclude(ctx context.Context, state proto.TaskState, text string) (proto.TaskState, error) {
 	result, failure := text, ""
 	if state == proto.TaskFailed {
 		result, failure = "", text
 	}
 	w.s.mu.Lock() // see Cancel
+	defer w.s.mu.Unlock()
 	err := w.store(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := store.Millis(time.Now())
 		if _, err := tx.ExecContext(ctx, "UPDATE task_requests SET closed_at = ? WHERE task_id = ? AND closed_at IS NULL", now, w.task.ID); err != nil {
@@ -716,28 +731,20 @@ FROM task_inbox WHERE task_id = ?`, w.task.ID).Scan(&more); err != nil {
 			if more {
 				state = proto.TaskQueued
 			}
+		} else if w.busy { // it broke in the middle
+			if err := w.s.remind(ctx, tx, w.task.ID); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE tasks SET state = ?, activity = '', result = ?, error = ?,
 ended_at = CASE WHEN ? = 'queued' THEN NULL ELSE ? END, updated_at = ? WHERE id = ?`,
 			state, result, failure, state, now, now, w.task.ID)
 		return err
 	})
-	drain(w.stop) // it was meant for this turn
-	w.s.mu.Unlock()
-	if err != nil {
-		w.s.log.Error("cannot store the end of a task", "task", w.task.ID, "error", err)
+	if err == nil {
+		drain(w.stop) // it was meant for this turn
 	}
-	w.busy, w.turn, w.stopping, w.over, w.message = false, false, false, nil, ""
-	w.save, w.settle, w.force, w.idle = nil, nil, nil, time.After(idleFor)
-	clear(w.requests)
-	w.moved(state)
-	if state == proto.TaskDone || state == proto.TaskFailed {
-		if text == "" {
-			text = w.task.Title
-		}
-		w.s.alert(ctx, w.task, text)
-	}
-	w.s.moveQueue()
+	return state, err
 }
 
 // moved notes a new state and tells the clients.

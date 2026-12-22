@@ -33,7 +33,7 @@ func installCommand(ctx context.Context, e env, args []string) error {
 	}
 	if !launchd.Loaded(ctx) {
 		// A core in a terminal would keep the new one from starting.
-		if err := securefs.EnsurePrivateDir(e.config.Home); err != nil {
+		if err := securefs.Dir(e.config.Home); err != nil {
 			return err
 		}
 		release, err := lock(e)
@@ -42,7 +42,7 @@ func installCommand(ctx context.Context, e env, args []string) error {
 		}
 		release()
 	}
-	if err := securefs.EnsurePrivateDir(e.config.Logs()); err != nil {
+	if err := securefs.Dir(e.config.Logs()); err != nil {
 		return err
 	}
 	agent := launchd.Agent{Program: program, Home: e.config.Home, Path: launchd.Path("codex", "claude", "node", "git", "whisper-server")}

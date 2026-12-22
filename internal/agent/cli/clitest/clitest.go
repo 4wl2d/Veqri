@@ -108,13 +108,10 @@ func play(script string) (code int, err error) {
 			}
 		}
 	}
-	for {
-		data, err := input.ReadBytes('\n')
-		if err != nil {
-			return 0, lines.Err()
-		}
+	if data, err := input.ReadBytes('\n'); err == nil {
 		return 0, fmt.Errorf("after the end: got %s", data)
 	}
+	return 0, lines.Err()
 }
 
 func match(want, got any, names map[string]any) bool {

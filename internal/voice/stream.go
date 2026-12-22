@@ -45,8 +45,9 @@ type stream struct {
 	samples int
 	grown   chan struct{} // closed when a frame arrives; nil when nobody waits
 
-	partial partial
-	outcome *outcome
+	partial   partial
+	outcome   *outcome
+	cancelled bool
 }
 
 type frame struct {
@@ -297,6 +298,7 @@ func (s *Service) close(ctx context.Context, from core.Client, body json.RawMess
 	s.mu.Lock()
 	st := s.streams[key]
 	if st != nil && (c.Cancel || st.purpose == purposeListen) {
+		st.cancelled = c.Cancel
 		s.drop(key, st)
 	}
 	s.mu.Unlock()
@@ -377,6 +379,12 @@ func (s *Service) understand(ctx context.Context, st *stream, pcm []int16, stran
 		return proto.VoiceResult{}, s.fail(proto.BadRequest, "Слишком коротко. Держите, пока говорите.", "Too short. Hold while you speak.")
 	}
 	text, err := s.o.Recognizer.Transcribe(ctx, pcm, speech.Options{Lang: s.o.Settings.Get().Speech, Prompt: st.prompt})
+	s.mu.Lock()
+	cancelled := st.cancelled
+	s.mu.Unlock()
+	if cancelled { // while the words were recognised
+		return proto.VoiceResult{}, nil
+	}
 	if err != nil {
 		return proto.VoiceResult{}, s.explain(err)
 	}

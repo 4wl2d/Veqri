@@ -238,6 +238,7 @@ func TestAnotherModelHelpsOut(t *testing.T) {
 		reason string
 	}{
 		{"not signed in", func(w *world) { w.codex.check = errors.New("signed out") }, "done: Готово.", proto.Claude, ""},
+		{"starts no tasks", func(w *world) { w.codex.check = &agent.RulesError{File: "/home/anna/.codex/rules/mine"} }, "done: Готово.", proto.Codex, ""},
 		{"fails at once", func(w *world) { w.codex.reply = fails() }, "done: Готово.", proto.Claude, ""},
 		{"fails half-way", func(w *world) { w.codex.reply = fails("В три") }, "failed: В три", proto.Claude, "usage limit"},
 		{"both fail", func(w *world) { w.codex.reply, w.claude.reply = fails(), fails() }, "failed: ", proto.Codex, "usage limit"},
@@ -347,46 +348,22 @@ func TestQuestionOfTheModelIsRefused(t *testing.T) {
 	})
 }
 
-func TestFasterModelIsChosen(t *testing.T) {
+func TestFasterModelGoesFirst(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t)
 		w.run()
-		b := w.brains
-		best := func(trial bool) proto.AgentID { return b.order("auto", trial)[0].ID() }
-		measure := func(id proto.AgentID, ms ...int) {
-			for _, n := range ms {
-				b.measured(t.Context(), id, time.Duration(n)*time.Millisecond)
+		first := func(setting string, want proto.AgentID) {
+			t.Helper()
+			if got := w.brains.first(setting); got != want {
+				t.Errorf("%s starts with %s", setting, got)
 			}
 		}
-		if best(true) != proto.Codex {
-			t.Fatal("Codex goes first")
-		}
-		measure(proto.Codex, 2000, 2100, 1900)
-		if best(true) != proto.Claude || best(false) != proto.Codex {
-			t.Fatal("the other model did not get its turn")
-		}
-		measure(proto.Claude, 1700, 1800, 1900)
-		if best(true) != proto.Codex {
-			t.Fatal("a small difference changed the model")
-		}
-		measure(proto.Claude, 900, 900, 900, 900)
-		if best(true) != proto.Claude {
-			t.Fatal("a clearly faster model was not chosen")
-		}
-		for i := range 30 {
-			measure(proto.Claude, i)
-		}
-		if again := newBrains(b.agents, w.store, w.log); len(again.speed.Times[proto.Claude]) != keepTimes || again.speed.Best != proto.Claude {
-			t.Fatalf("not remembered: %+v", again.speed)
-		}
-		b.fail(proto.Claude)
-		if best(false) != proto.Codex {
-			t.Fatal("a failed model goes first")
-		}
+		first("auto", proto.Claude)
+		first("codex", proto.Codex)
+		w.brains.fail(proto.Claude)
+		first("auto", proto.Codex)
 		time.Sleep(downFor)
-		if best(false) != proto.Claude {
-			t.Fatal("a failure is never forgiven")
-		}
+		first("auto", proto.Claude)
 	})
 }
 

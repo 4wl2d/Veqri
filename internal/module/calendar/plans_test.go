@@ -235,6 +235,95 @@ func TestLate(t *testing.T) {
 	})
 }
 
+// The organiser may let the guests edit an event; it still is not the owner's.
+func TestSomebodyElsesMeetingStaysWhereItIs(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		theirs := object{"organizer": object{"is_self": false}, "guests_can_modify": true, "my_response_status": "accepted"}
+		r.google.calendars = []object{{"id": "team", "selected": true, "access_role": "writer", "summary": "Команда"}}
+		r.google.events["primary"] = []object{mine("review", "Обзор", "2000-01-04T15:00:00+03:00", "2000-01-04T16:00:00+03:00", theirs)}
+		r.google.events["team"] = []object{mine("sync", "Сверка", "2000-01-04T17:00:00+03:00", "2000-01-04T18:00:00+03:00", theirs)}
+		r.google.guests = map[string][]object{"review": {{"email": "ivan@example.com", "response_status": "accepted"}}}
+		r.sync(t.Context())
+		for action, title := range map[string]string{"late": "Предупредить об опоздании", "delete": "Отказаться от приглашения"} {
+			outcome, err := r.act("review", action)
+			if err != nil || outcome.Plan.Title != title {
+				t.Errorf("%s: %+v %v", action, outcome.Plan, err)
+			}
+			// Nobody has invited the owner to an event of a shared calendar.
+			if _, err := r.act("sync", action); code(err) != proto.Denied {
+				t.Errorf("%s in a shared calendar: %v", action, err)
+			}
+		}
+		// Asked for in words, a new time is fine: the guests may do that.
+		if result := r.tool("event_move", `{"id":"review","start":"2000-01-04T16:00"}`); result.Draft == nil || !strings.Contains(result.Text, "Гости получат новое время: ivan@example.com") {
+			t.Errorf("%+v", result)
+		}
+
+		// The phone does not say who organises a meeting.
+		r.Connector = nil
+		if _, err := r.db.DB().Exec("DELETE FROM kv"); err != nil {
+			t.Fatal(err)
+		}
+		meeting := proto.Event{ID: "7", Title: "Обзор", Start: r.tuesday("15:00"), End: r.tuesday("16:00"), CanEdit: true, People: []string{"Лена"}}
+		alone := meeting
+		alone.ID, alone.Title, alone.People = "8", "Спорт", nil
+		if err := r.bus.Do(t.Context(), proto.RolePhone, "phone.calendar", proto.PhoneCalendar{Events: []proto.Event{meeting, alone}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.act("7", "late"); code(err) != proto.Denied {
+			t.Errorf("late through the phone: %v", err)
+		}
+		if outcome, err := r.act("8", "late"); err != nil || outcome.Plan.Title != "Сдвинуть начало" {
+			t.Errorf("alone: %+v %v", outcome, err)
+		}
+		if outcome, err := r.act("7", "delete"); err != nil || !strings.HasSuffix(outcome.Plan.Detail, "Гости могут об этом не узнать: Лена") {
+			t.Errorf("delete through the phone: %+v %v", outcome, err)
+		}
+	})
+}
+
+func TestPlanSaysWhetherGuestsAreTold(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.google.events["primary"] = []object{
+			mine("silent", "Встреча", "2000-01-04T15:00:00+03:00", "2000-01-04T16:00:00+03:00", nil), // Google names no answer of the owner
+			mine("alone", "Спорт", "2000-01-04T17:00:00+03:00", "2000-01-04T18:00:00+03:00", nil),
+		}
+		r.google.guests = map[string][]object{"silent": {{"email": "ivan@example.com", "response_status": "accepted"}}}
+		r.sync(t.Context())
+		last := func(id string) string {
+			t.Helper()
+			outcome, err := r.act(id, "delete")
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(outcome.Plan.Detail, "\n")
+			return lines[len(lines)-1]
+		}
+		want(t, "with guests", last("silent"), "Гости получат отмену: ivan@example.com")
+		want(t, "without", last("alone"), "сегодня, вт 4 янв, 17:00–18:00")
+		r.google.down = errors.New("no network")
+		want(t, "unknown", last("silent"), "Гости неизвестны. Если они есть, Google им сообщит.")
+		r.google.down = nil
+		r.tapTool("event_delete", `{"id":"silent"}`)
+		want(t, "request", r.google.took("delete_event"), []object{{"event_id": "silent", "calendar_id": "primary", "notify": true}})
+	})
+}
+
+func TestMeetingThatGoesOnMayEndLater(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.google.events["primary"] = []object{mine("call", "Созвон", "2000-01-04T11:30:00+03:00", "2000-01-04T12:30:00+03:00", nil)}
+		r.sync(t.Context())
+		if result := r.tool("event_move", `{"id":"call","start":"2000-01-04T11:30","end":"2000-01-04T13:00"}`); result.Draft == nil || !strings.Contains(result.Text, "Станет: сегодня, вт 4 янв, 11:30–13:00") {
+			t.Errorf("%+v", result)
+		}
+		for _, args := range []string{`{"id":"call","start":"2000-01-04T11:30","end":"2000-01-04T11:50"}`, `{"id":"call","start":"2000-01-04T11:00","end":"2000-01-04T13:00"}`} {
+			if result := r.tool("event_move", args); result.Draft != nil || !strings.Contains(result.Text, "уже прошло") {
+				t.Errorf("%s: %+v", args, result)
+			}
+		}
+	})
+}
+
 func TestRoute(t *testing.T) {
 	bubble(t, func(t *testing.T, r *rig) {
 		r.google.events["primary"] = []object{
@@ -396,9 +485,9 @@ func TestChangeTools(t *testing.T) {
 		r.tapTool("event_move", `{"id":"standup_1","start":"2000-01-05T11:00"}`)
 		r.tapTool("event_move", `{"id":"trip","start":"2000-01-10"}`)
 		want(t, "requests", r.google.took("update_event"), []object{
-			{"event_id": "standup_1", "calendar_id": "primary", "notify": false, "update_scope": "this_instance", "timezone_str": "Europe/Moscow",
+			{"event_id": "standup_1", "calendar_id": "primary", "notify": true, "update_scope": "this_instance", "timezone_str": "Europe/Moscow",
 				"start_time": "2000-01-05T11:00:00+03:00", "end_time": "2000-01-05T11:15:00+03:00"},
-			{"event_id": "trip", "calendar_id": "primary", "notify": false, "timezone_str": "Europe/Moscow", "start_date": "2000-01-10", "end_date": "2000-01-12"},
+			{"event_id": "trip", "calendar_id": "primary", "notify": true, "timezone_str": "Europe/Moscow", "start_date": "2000-01-10", "end_date": "2000-01-12"},
 		})
 
 		// Between the plan and the tap somebody moves the event.

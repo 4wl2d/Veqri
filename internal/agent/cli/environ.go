@@ -61,7 +61,8 @@ func Environ() []string {
 			path = append(path, dir)
 		}
 	}
-	return append(env, "PATH="+strings.Join(path, string(os.PathListSeparator)))
+	return append(env, "PATH="+strings.Join(path, string(os.PathListSeparator)),
+		"npm_config_update_notifier=false") // a look for a new npm would ask for the network in every task
 }
 
 // EmptyDir returns a private folder without files for conversations that have no

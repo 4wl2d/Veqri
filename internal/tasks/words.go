@@ -18,6 +18,10 @@ func (s *Service) problem(p agent.Provider, err error) string {
 		return known.Message
 	}
 	name, codex := p.Label(), p.ID() == proto.Codex
+	if rules, ok := errors.AsType[*agent.RulesError](err); ok {
+		return s.say(name+" не начнёт задачу, пока команды разрешены без вопроса. Уберите разрешения из "+rules.File,
+			name+" starts no task while commands are allowed without a question. Remove what allows them from "+rules.File)
+	}
 	switch {
 	case errors.Is(err, agent.ErrNotInstalled) && codex:
 		return s.say(name+" не установлен. Поставьте на компьютер приложение ChatGPT или Codex CLI.",

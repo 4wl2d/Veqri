@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,12 +15,14 @@ import (
 )
 
 // NewRequest completes a request for permission. What is risky is asked about
-// every time.
+// every time. r.Choices may already hold the only ways to allow it.
 func NewRequest(r proto.AgentRequest) *proto.AgentRequest {
 	r.ID, r.CreatedAt = ids.New(), time.Now().UTC()
-	r.Choices = []proto.RequestChoice{{Key: agent.ChoiceOnce, Allows: true}}
-	if !r.Risky {
-		r.Choices = append(r.Choices, proto.RequestChoice{Key: agent.ChoiceSession, Allows: true})
+	if r.Choices == nil {
+		r.Choices = []proto.RequestChoice{{Key: agent.ChoiceOnce, Allows: true}}
+		if !r.Risky {
+			r.Choices = append(r.Choices, proto.RequestChoice{Key: agent.ChoiceSession, Allows: true})
+		}
 	}
 	r.Choices = append(r.Choices, proto.RequestChoice{Key: agent.ChoiceDeny}, proto.RequestChoice{Key: agent.ChoiceStop})
 	return &r
@@ -92,43 +95,46 @@ func CheckAnswer(r *proto.AgentRequest, choice string, answers []proto.QuestionA
 }
 
 // Grants remembers what the owner allowed for longer than one call.
-type Grants struct{ session, turn map[string]bool }
+type Grants struct{ session, running map[string]bool }
 
 func same(r *proto.AgentRequest) string { return string(r.Kind) + "\n" + r.Detail }
 
 // Cover reports whether the owner has already allowed this.
 func (g *Grants) Cover(r *proto.AgentRequest) bool {
-	return !r.Risky && g.session[same(r)] || g.turn[same(r)+"\n"+r.Reason] || g.shown(r)
+	return !r.Risky && g.session[same(r)] || r.Kind == proto.RequestNetwork && (g.running[same(r)+"\n"+r.Reason] || g.shown(r))
 }
 
 // shown reports whether the request is for a host that stood in the command the
 // owner has just allowed.
 func (g *Grants) shown(r *proto.AgentRequest) bool {
 	command := same(&proto.AgentRequest{Kind: proto.RequestCommand, Detail: r.Reason})
-	return r.Kind == proto.RequestNetwork && (g.turn[command] || g.session[command]) &&
+	return (g.running[command] || g.session[command]) &&
 		regexp.MustCompile(`(^|[^\w.-])`+regexp.QuoteMeta(r.Detail)+`($|[^\w.-])`).MatchString(r.Reason)
 }
 
-// Add keeps the choice. A command opens many connections to one host, so a host
-// that was allowed once stays open to that command until the turn ends.
+// Add keeps the choice. A command opens many connections to one host, so what was
+// allowed once stays open to that command until it ends.
 func (g *Grants) Add(r *proto.AgentRequest, choice string) {
-	switch {
-	case choice == agent.ChoiceSession:
-		if g.session == nil {
-			g.session = map[string]bool{}
-		}
+	if g.session == nil {
+		g.session, g.running = map[string]bool{}, map[string]bool{}
+	}
+	if choice == agent.ChoiceSession {
 		g.session[same(r)] = true
-	case choice == agent.ChoiceOnce:
-		if g.turn == nil {
-			g.turn = map[string]bool{}
-		}
+	}
+	if choice == agent.ChoiceSession || choice == agent.ChoiceOnce {
 		switch r.Kind {
 		case proto.RequestNetwork:
-			g.turn[same(r)+"\n"+r.Reason] = true
+			g.running[same(r)+"\n"+r.Reason] = true
 		case proto.RequestCommand:
-			g.turn[same(r)] = true // for shown; the command itself is asked about again
+			g.running[same(r)] = true // for shown; the command itself is asked about again
 		}
 	}
 }
 
-func (g *Grants) EndTurn() { g.turn = nil }
+// Ended forgets what was allowed to a command while it ran. The same push again
+// is another push.
+func (g *Grants) Ended(command string) {
+	maps.DeleteFunc(g.running, func(key string, _ bool) bool { return strings.Contains(key, command) })
+}
+
+func (g *Grants) EndTurn() { clear(g.running) }

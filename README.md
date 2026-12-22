@@ -89,7 +89,8 @@ Type the code and the address into the glasses app or the phone companion. A cod
 works once, for ten minutes.
 
 The Even App shows a small widget and pop-ups while the glasses app is closed. They
-need a key when the glasses app is packed; `veqri widget` prints it.
+need a key when the glasses app is packed; `veqri widget` prints it, and
+`veqri widget --new` makes another one.
 
 ### Projects
 
@@ -98,8 +99,9 @@ need a key when the glasses app is packed; `veqri widget` prints it.
 ./bin/veqri task "explain how the lamp is switched" --project lighthouse
 ```
 
-Agents work only in folders that you add. Aliases are what you call the project
-aloud.
+Agents work only in folders that you add. Add only projects that you trust: Claude
+runs the hooks that a project brings in `.claude/settings.json`. Aliases are what you
+call the project aloud.
 
 ### Console
 
@@ -112,16 +114,21 @@ notes.
 Read this before you add a project.
 
 - **Agents run as you.** Inside a project folder an agent changes files and runs
-  commands without asking. It asks before it uses the network, touches other folders
-  or pushes. These questions protect you from an agent's mistakes. They are not a wall
-  against malicious code: a build script in the project has the rights that you have.
+  commands without asking. It asks before it uses the network or touches other folders.
+  Codex also asks before a commit, and Claude before a command with shell variables. A
+  host that you allow stays open for a Claude task until the task ends, but every push,
+  deploy and upload is a question of its own. These questions protect you from an
+  agent's mistakes. They are not a wall against malicious code: a build script in the
+  project has the rights that you have.
 - **Two addresses.** The core listens on `127.0.0.1` and, when you turn it on, on your
   Tailscale network. It never uses Tailscale Funnel. The console and the assistant's
   tools answer only on this computer.
 - **Devices** get access with a single-use code, and you can disconnect any of them in
-  the console. Only a hash of a device's token is stored.
-- **Messages and calendar changes** need your tap. A model can prepare them and cannot
-  send them.
+  the console. Only a hash of a device's token is stored. The widget has a key of its
+  own: when a phone is lost, also run `veqri widget --new`, pack the glasses app again
+  and take the phone out of your Tailscale network.
+- **Messages, calendar changes** and tasks that the assistant prepares need your tap. A
+  model can prepare them and cannot start them.
 - **What leaves the computer.** What you ask an agent or the assistant goes to the
   provider of that agent, and so does the text of a conversation when you ask for a
   translation or a summary. Weather comes from
@@ -139,8 +146,8 @@ way to send them.
 
 - One owner and one computer. There are no accounts and no roles.
 - The computer has to be awake. The installed core keeps a Mac from sleeping while it
-  is plugged in. A closed laptop on battery sleeps, and after a restart FileVault waits
-  for your password before anything starts.
+  is plugged in. On battery a laptop sleeps as usual, and after a restart FileVault
+  waits for your password before anything starts.
 - Agents can only do what your subscriptions allow, with their limits.
 - Speech is recognised in Russian and English.
 - Windows is not supported.

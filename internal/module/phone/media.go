@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/veqri/veqri/internal/core"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -31,7 +32,7 @@ func (m *Media) now() (playing *proto.Media, volume *int, ringing bool) {
 func (m *Media) Info(context.Context) proto.ModuleInfo {
 	info := proto.ModuleInfo{ID: "media", Title: m.phone.text("Музыка", "Music"), Screen: proto.ScreenView}
 	if media, _, _ := m.now(); media != nil && media.Playing && m.phone.online() {
-		info.Glance = cut(media.Title, 24)
+		info.Glance = phrase.Cut(media.Title, 24)
 	}
 	return info
 }
@@ -50,7 +51,7 @@ func (m *Media) View(_ context.Context, path string) (proto.View, error) {
 	switch {
 	case !m.phone.online():
 		view.Status = text("телефон не на связи", "phone is away")
-	case !m.phone.allows("media"):
+	case !m.phone.Allows("media"):
 		view.Body = text("Разрешите управлять музыкой в приложении на телефоне", "Allow music control in the app on the phone")
 	case media == nil:
 		view.Body = text("Сейчас ничего не играет", "Nothing is playing")
@@ -159,13 +160,13 @@ func (p *Phone) expect(action string) {
 }
 
 // mediaWords are beginnings of words, tried in this order: "дальше" must not be
-// lost behind "включи", and "найди" goes before everything about music.
+// lost behind "включи", and finding the phone goes before everything about music.
 var mediaWords = []struct {
 	action string
 	words  []string
 }{
 	{"quiet", []string{"нашел", "нашёл", "найден", "перестань звон", "хватит звон", "found", "stop ringing"}},
-	{"ring", []string{"найди", "найти", "где телефон", "позвони", "find", "ring"}},
+	{"ring", []string{"найди", "найти", "где", "позвони", "find", "where", "ring"}}, // only with the word phone
 	{"louder", []string{"громче", "погромче", "прибав", "louder", "volume up", "turn it up"}},
 	{"quieter", []string{"тише", "потише", "убав", "quieter", "volume down", "turn it down"}},
 	{"next", []string{"следующ", "дальше", "переключи", "next", "skip"}},
@@ -176,7 +177,11 @@ var mediaWords = []struct {
 
 func mediaAction(spoken string) string {
 	spoken = " " + strings.ToLower(spoken)
+	phone := strings.Contains(spoken, " телефон") || strings.Contains(spoken, " phone")
 	for _, entry := range mediaWords {
+		if entry.action == "ring" && !phone {
+			continue
+		}
 		for _, word := range entry.words {
 			if strings.Contains(spoken, " "+word) {
 				return entry.action

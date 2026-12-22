@@ -118,18 +118,12 @@ func TestWrongKeys(t *testing.T) {
 		if w := ask(f.Notify(), "10.0.0.9", "", `{"receivedIds":[]}`); w.Code != http.StatusUnauthorized {
 			t.Errorf("no recipient: %d", w.Code)
 		}
-		for range maxFailures {
+		// A key cannot be guessed, so wrong ones keep nobody out.
+		for range 100 {
 			ask(f.Widget(), "10.0.0.9", "", wrong)
 		}
-		if w := ask(f.Widget(), "10.0.0.9", "", right); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
-			t.Errorf("after many guesses: %d", w.Code)
-		}
-		if w := ask(f.Widget(), "10.0.0.2", "", right); w.Code != http.StatusOK {
-			t.Errorf("another phone is locked out too: %d", w.Code)
-		}
-		time.Sleep(failureWindow)
 		if w := ask(f.Widget(), "10.0.0.9", "", right); w.Code != http.StatusOK {
-			t.Errorf("a minute later: %d", w.Code)
+			t.Errorf("the right key after wrong ones: %d", w.Code)
 		}
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		w := httptest.NewRecorder()
@@ -206,6 +200,28 @@ func TestOldRecipientsAreForgotten(t *testing.T) {
 	})
 }
 
+func TestForget(t *testing.T) {
+	f := setup(t, ":memory:")
+	f.pair(t, "phone")
+	old, err := f.Key(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Forget(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(f.Widget(), "192.0.2.1", "phone", `{"key":"`+old+`"}`).Code; got != http.StatusUnauthorized {
+		t.Errorf("the old key gets %d from the widget", got)
+	}
+	if got := ask(f.Notify(), "192.0.2.1", "phone", `{}`).Code; got != http.StatusUnauthorized {
+		t.Errorf("the forgotten phone gets %d for a pop-up", got)
+	}
+	f.pair(t, "phone") // with the new key
+	if f.poll(t, "phone", `{}`) != nil {
+		t.Error("a pop-up out of nothing")
+	}
+}
+
 func TestWidget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(11*time.Hour + 32*time.Minute) // 14:32 where the owner is
@@ -241,9 +257,13 @@ func TestWidget(t *testing.T) {
 			t.Errorf("a running event: %q", got.Next)
 		}
 
-		f.now, f.events, f.err = proto.Now{}, nil, errors.New("no calendar")
-		if got := f.board(t.Context()); got.Next != "На сегодня всё" || got.Later != "" || got.Waiting != "" || got.Weather != "" {
+		f.now, f.events = proto.Now{}, nil
+		if got := f.board(t.Context()); got != (board{Next: "На сегодня всё", Updated: "в 15:32"}) {
 			t.Errorf("an empty day: %+v", got)
+		}
+		f.err = errors.New("no calendar")
+		if got := f.board(t.Context()); got != (board{Updated: "в 15:32"}) {
+			t.Errorf("no calendar looks like a free day: %+v", got)
 		}
 
 		long := event("5", strings.Repeat("Очень важная встреча ", 60), time.Hour, time.Hour)

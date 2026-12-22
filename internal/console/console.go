@@ -76,7 +76,6 @@ const (
 )
 
 type Options struct {
-	Version  string
 	Token    string // the control token of this run
 	Store    *store.Store
 	Settings core.Settings
@@ -89,9 +88,11 @@ type Options struct {
 	// TaskLog returns every step of a task, Notes all notes as Markdown.
 	TaskLog func(ctx context.Context, taskID string) ([]proto.LogEntry, error)
 	Notes   func(ctx context.Context) (string, error)
-	// WidgetKey opens the dashboard widget and pop-ups, and nothing else.
-	WidgetKey func(ctx context.Context) (string, error)
-	Log       *slog.Logger
+	// WidgetKey opens the dashboard widget and pop-ups, and nothing else. After
+	// ForgetWidgetKey it is a new one.
+	WidgetKey       func(ctx context.Context) (string, error)
+	ForgetWidgetKey func(ctx context.Context) error
+	Log             *slog.Logger
 }
 
 type console struct {
@@ -123,6 +124,7 @@ func New(o Options) http.Handler {
 		"GET /console/api/devices":          c.devices,
 		"DELETE /console/api/devices/{id}":  c.revoke,
 		"GET /console/api/widget":           c.widget,
+		"POST /console/api/widget":          c.newWidget,
 		"GET /console/api/projects":         c.projects,
 		"POST /console/api/projects":        c.addProject,
 		"DELETE /console/api/projects/{id}": c.removeProject,

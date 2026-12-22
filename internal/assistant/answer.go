@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/veqri/veqri/internal/agent"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -73,7 +74,7 @@ func (a *Assistant) open(ctx context.Context) (*talk, error) {
 	if a.MCPURL != "" {
 		options.MCP = &agent.MCP{Name: serverName, URL: a.MCPURL, Token: a.token}
 	}
-	t, err := a.brains.start(ctx, a.Settings.Get().Brain, true, options)
+	t, err := a.brains.start(ctx, a.Settings.Get().Brain, options)
 	if err != nil {
 		return nil, err
 	}
@@ -169,8 +170,6 @@ func (a *Assistant) turn(ctx context.Context, t *talk, q *question) (begun bool,
 		return false, err
 	}
 	t.chat = q.chat
-	started := time.Now()
-	var first time.Duration
 	whole := false // the text so far is a complete message, more text is a new one
 	last, err := t.ask(ctx, prompt, func(event agent.Event) {
 		a.mu.Lock()
@@ -180,9 +179,6 @@ func (a *Assistant) turn(ctx context.Context, t *talk, q *question) (begun bool,
 		}
 		switch event.Kind {
 		case agent.EventDelta, agent.EventMessage:
-			if !begun {
-				first = time.Since(started)
-			}
 			if event.Kind == agent.EventMessage || whole {
 				q.answer = ""
 			}
@@ -204,9 +200,6 @@ func (a *Assistant) turn(ctx context.Context, t *talk, q *question) (begun bool,
 		}
 		a.Bus.Changed(topic)
 	})
-	if first > 0 {
-		a.brains.measured(context.WithoutCancel(ctx), t.agent, first)
-	}
 	if err != nil {
 		return begun, err
 	}
@@ -237,7 +230,7 @@ func (a *Assistant) excuse(err error) string {
 	case errors.As(err, &known):
 		return known.Message
 	case errors.As(err, &failed) && failed.text != "":
-		return a.text("Модель не ответила: ", "The model did not answer: ") + cut(failed.text, 160)
+		return a.text("Модель не ответила: ", "The model did not answer: ") + phrase.Cut(failed.text, 160)
 	case errors.Is(err, errNoBrain):
 		return a.text("Codex и Claude недоступны. Проверьте вход на компьютере.", "Codex and Claude are not available. Check that they are signed in on the computer.")
 	case errors.Is(err, context.DeadlineExceeded):

@@ -48,8 +48,7 @@ type Hub struct {
 	clients    map[*client]bool
 	opened     int64 // connections so far
 	running    map[receiptKey]*onceCall
-	guards     map[string]*pairing.Guard // wrong tokens by address
-	lang       proto.Lang                // of the client that came last
+	lang       proto.Lang // of the client that came last
 	onHello    []func(core.Client, proto.Hello)
 	onPresence []func(core.Client, bool)
 	onAudio    []func(core.Client, proto.AudioFrame)
@@ -74,7 +73,6 @@ func New(s *store.Store, registry *pairing.Registry, log *slog.Logger) *Hub {
 		topics:  map[string]*topic{},
 		clients: map[*client]bool{},
 		running: map[receiptKey]*onceCall{},
-		guards:  map[string]*pairing.Guard{},
 	}
 }
 

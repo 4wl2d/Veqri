@@ -18,11 +18,12 @@ func (m *Module) Tools() []core.Tool {
 	return []core.Tool{{
 		Name: "reminder_add",
 		Description: "Remind the owner of something at a time, or keep it as a thing to do when no time was named. " +
-			"It reminds once and cannot repeat.",
+			"It reminds once: say so when the owner wanted a repeat. With an id it changes that reminder instead, and what you leave out stays.",
 		Schema: json.RawMessage(`{"type":"object","properties":{
-"text":{"type":"string","description":"What to remind of, in the owner's language, without the time"},
-"due":{"type":"string","description":"Local time of the owner, ISO 8601, for example 2026-12-25T15:00. Leave it out when no time was named."}},
-"required":["text"],"additionalProperties":false}`),
+"text":{"type":"string","description":"What to remind of, in the owner's own words, not translated, without the time"},
+"due":{"type":"string","description":"` + when.Format + `. Morning is 09:00, afternoon 14:00, evening 19:00, a day alone 09:00. Leave it out when neither a day nor a time was named."},
+"id":{"type":"string","description":"Only to change a reminder: its id from the screen or from reminders_list. To move or postpone it by some time, add that to the time it has: read reminders_list first."}},
+"additionalProperties":false}`),
 		Call: m.addTool,
 	}, {
 		Name:        "reminders_list",
@@ -31,14 +32,14 @@ func (m *Module) Tools() []core.Tool {
 		Call:        m.listTool,
 	}, {
 		Name:        "reminder_done",
-		Description: "Mark a reminder as done. Take the id from reminders_list.",
+		Description: "Take a reminder off the list: it is done or no longer wanted. The id is on the screen or in reminders_list.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`),
 		Call:        m.doneTool,
 	}}
 }
 
 func (m *Module) addTool(ctx context.Context, args json.RawMessage) (core.ToolResult, error) {
-	var in struct{ Text, Due string }
+	var in struct{ ID, Text, Due string }
 	if json.Unmarshal(args, &in) != nil {
 		return core.ToolResult{Text: "Not saved: the arguments are not valid."}, nil
 	}
@@ -57,8 +58,17 @@ func (m *Module) addTool(ctx context.Context, args json.RawMessage) (core.ToolRe
 		}
 		due = &at
 	}
-	receipt, err := m.add(ctx, in.Text, due)
-	return m.answer("Saved. The owner sees: "+receipt.Title+".", err)
+	var r reminder
+	var err error
+	if in.ID == "" {
+		r, err = m.add(ctx, in.Text, due)
+	} else {
+		r, err = m.edit(ctx, in.ID, in.Text, due)
+	}
+	if r.Due == nil {
+		return m.answer("Saved as a thing to do.", err)
+	}
+	return m.answer("Saved for "+when.Stamp(r.Due.In(now.Location()))+".", err)
 }
 
 func (m *Module) listTool(ctx context.Context, _ json.RawMessage) (core.ToolResult, error) {
@@ -88,7 +98,7 @@ func (m *Module) doneTool(ctx context.Context, args json.RawMessage) (core.ToolR
 		return core.ToolResult{Text: "Nothing changed: the arguments are not valid."}, nil
 	}
 	_, err := m.done(ctx, in.ID)
-	return m.answer("Marked as done.", err)
+	return m.answer("Taken off the list.", err)
 }
 
 // answer turns a refusal into words for the model.

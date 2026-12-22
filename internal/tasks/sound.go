@@ -1,15 +1,14 @@
 package tasks
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-// A recogniser writes a project's name the way it hears it: "eve777" comes back
-// as "Ив 777", "и в 7 7 7" or "ив семьсот семьдесят семь". Names and phrases are
+// A recogniser writes a project's name the way it hears it: "kit555" comes back
+// as "Кит 555", "ки т 5 5 5" or "кит пятьсот пятьдесят пять". Names and phrases are
 // therefore compared by sound, in a small alphabet of their own: Latin letters
 // for the sounds, C for ч, S for ш, Z for ж, and digits.
 
@@ -20,9 +19,10 @@ var cyrillic = map[rune]string{
 	'ъ': "", 'ы': "i", 'ь': "", 'э': "e", 'ю': "iu", 'я': "ia",
 }
 
-// spelling reads a Latin word letter by letter, as in "еве" for "eve".
+// spelling reads a Latin word letter by letter, as in "еве" for "eve", and a Russian
+// one in Latin letters, as in "zhuk".
 var spelling = strings.NewReplacer(
-	"ch", "C", "sh", "S", "ph", "f", "th", "t", "ck", "k", "qu", "kv",
+	"shch", "S", "sch", "S", "zh", "Z", "yo", "e", "ch", "C", "sh", "S", "ph", "f", "th", "t", "ck", "k", "qu", "kv",
 	"ce", "se", "ci", "si", "cy", "si", "c", "k",
 	"j", "dZ", "q", "k", "w", "v", "x", "ks", "y", "i",
 )
@@ -213,7 +213,7 @@ func numberOf(text string) (number, bool) {
 }
 
 // digitsOf joins numbers spoken one after another: "четыре четыре четыре" and
-// "семьсот семьдесят семь" are both 777.
+// "пятьсот пятьдесят пять" are both 555.
 func digitsOf(run []number) string {
 	var parts []number
 	for _, n := range run {
@@ -337,74 +337,3 @@ func alike(want, heard [3]string) (like, cost int) {
 	compare(want[2], heard[2], 2) // the same but for the case ending
 	return like, cost
 }
-
-// aliases are other ways to say or write a name: as separate words, in Russian
-// letters, in Latin letters.
-func aliases(name string) []string {
-	words := split(name)
-	way := func(write func(word) string) string {
-		parts := make([]string, len(words))
-		for i, w := range words {
-			if w.number != nil && w.number.literal {
-				parts[i] = w.text
-			} else {
-				parts[i] = write(w)
-			}
-		}
-		return strings.Join(parts, " ")
-	}
-	latin := func(sound func(word) string) func(word) string {
-		return func(w word) string {
-			if isRussian(w.text) || sound(w) == "" {
-				return w.text
-			}
-			return inRussian(sound(w))
-		}
-	}
-	found := []string{
-		way(func(w word) string { return w.text }),
-		way(latin(func(w word) string { return w.spoken })),
-		way(latin(func(w word) string { return w.spelled })),
-		way(func(w word) string { return inLatin(w.text) }),
-	}
-	var out []string
-	for _, alias := range found {
-		if alias != "" && alias != strings.ToLower(name) && !slices.Contains(out, alias) {
-			out = append(out, alias)
-		}
-	}
-	return out
-}
-
-var russianLetters = map[byte]string{
-	'a': "а", 'b': "б", 'v': "в", 'g': "г", 'd': "д", 'e': "е", 'Z': "ж", 'z': "з", 'i': "и", 'k': "к",
-	'l': "л", 'm': "м", 'n': "н", 'o': "о", 'p': "п", 'r': "р", 's': "с", 't': "т", 'u': "у", 'f': "ф",
-	'h': "х", 'C': "ч", 'S': "ш",
-}
-
-func inRussian(sound string) string {
-	var out strings.Builder
-	for i := 0; i < len(sound); i++ {
-		switch {
-		case sound[i] == 'e' && i == 0:
-			out.WriteString("э")
-		case sound[i] == 'i' && i > 0 && vowel(sound[i-1]):
-			out.WriteString("й")
-		case strings.HasPrefix(sound[i:], "iu"):
-			out.WriteString("ю")
-			i++
-		default:
-			out.WriteString(russianLetters[sound[i]])
-		}
-	}
-	return out.String()
-}
-
-var latinLetters = strings.NewReplacer(
-	"а", "a", "б", "b", "в", "v", "г", "g", "д", "d", "е", "e", "ё", "yo", "ж", "zh", "з", "z", "и", "i",
-	"й", "y", "к", "k", "л", "l", "м", "m", "н", "n", "о", "o", "п", "p", "р", "r", "с", "s", "т", "t",
-	"у", "u", "ф", "f", "х", "h", "ц", "ts", "ч", "ch", "ш", "sh", "щ", "sch", "ъ", "", "ы", "y", "ь", "",
-	"э", "e", "ю", "yu", "я", "ya",
-)
-
-func inLatin(text string) string { return latinLetters.Replace(text) }

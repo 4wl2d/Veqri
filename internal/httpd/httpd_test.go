@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/pairing"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/store"
@@ -37,7 +38,7 @@ func open(t *testing.T) (Options, *pairing.Registry) {
 	registry := pairing.New(s)
 	return Options{
 		Hub: says("hub"), Registry: registry, Origin: func() string { return "https://core.example.ts.net" },
-		Version: "2.0.0", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Console: says("console"), MCP: says("mcp"), Widget: says("widget"), Notify: says("notify"),
 	}, registry
 }
@@ -118,7 +119,7 @@ func TestRoutesOnTheNetwork(t *testing.T) {
 		method, path, body string
 		status             int
 	}{
-		{"GET", "/healthz", `{"ok":true,"version":"2.0.0"}`, 200},
+		{"GET", "/healthz", `{"ok":true,"version":"` + core.Version + `"}`, 200},
 		{"GET", "/v1/link", "hub", 200},
 		{"POST", "/v1/widget", "widget", 200},
 		{"POST", "/v1/notify", "notify", 200},
@@ -192,7 +193,8 @@ func TestPairing(t *testing.T) {
 	for range 4 { // together with the wrong code above
 		ask(h, network, "POST", "/v1/pair", body("12345678"))
 	}
-	refused(ask(h, from{"100.64.0.9:1", "", network.host}, "POST", "/v1/pair", body(code)), 429, proto.Busy, "Подождите")
+	refused(ask(h, from{"100.64.0.7:1", "", network.host}, "POST", "/v1/pair", body(code)), 429, proto.Busy, "Подождите")
+	refused(ask(h, from{"100.64.0.9:1", "", network.host}, "POST", "/v1/pair", body(code)), 403, proto.Denied, "не подошёл")
 }
 
 // The time limits of short requests must not reach what stays open for long.

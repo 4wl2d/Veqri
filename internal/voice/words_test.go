@@ -29,6 +29,15 @@ func TestAddressed(t *testing.T) {
 		{"Окей Клод почини тесты", "claude", "Почини тесты"},
 		{"Попроси Клода починить тесты", "claude", "Починить тесты"},
 		{"Ask Claude to fix the tests", "claude", "fix the tests"},
+		{"Э-э, Клод, почини тесты", "claude", "Почини тесты"},
+		{"Эээ, Клод, почини тесты", "claude", "Почини тесты"},
+		{"Эм... Клод, почини тесты", "claude", "Почини тесты"},
+		{"Пожалуйста, Клод, почини тесты", "claude", "Почини тесты"},
+		{"Давай, Кодекс, почини тесты", "codex", "Почини тесты"},
+		{"Хорошо, Клод, почини тесты", "claude", "Почини тесты"},
+		{"Значит, Клод, почини тесты", "claude", "Почини тесты"},
+		{"Um, Claude, fix the tests", "claude", "fix the tests"},
+		{"Uh, please, Codex, fix the tests", "codex", "fix the tests"},
 		{"Hey Claude, fix the tests", "claude", "fix the tests"},
 
 		{"Кодекс, почини тесты", "codex", "Почини тесты"},
@@ -58,11 +67,38 @@ func TestAddressed(t *testing.T) {
 		{"Close the window", "", ""},
 		{"Слушай, что завтра?", "", ""},
 		{"Окей", "", ""},
+		{"Хорошо", "", ""},
+		{"Please close the window", "", ""},
 		{"", "", ""},
 	} {
 		to, rest, ok := addressed(c.text)
 		if string(to) != c.to || rest != c.rest || ok != (c.to != "") {
 			t.Errorf("%q: %q, %q, %v", c.text, to, rest, ok)
+		}
+	}
+}
+
+func TestAsProject(t *testing.T) {
+	for _, c := range []struct {
+		text, rest string
+		want       bool
+	}{
+		{"Почини падение в саду", "Почини падение", true},
+		{"В саду почини падение", "Почини падение", true},
+		{"Почини в проекте сад падение", "Почини падение", true},
+		{"In the garden project fix the crash", "Fix the crash", true},
+		{"Fix the crash in garden.", "Fix the crash.", true},
+		{"Почини страницу сада", "Почини страницу", false},
+		{"Move the garden page to the top", "Move the page to the top", false},
+		{"Почини калитку в саду у дома", "Почини калитку у дома", false},
+		{"Fix garden", "Fix", false},
+		{"Fix the crash", "Fix the crash", false},
+		{"Проверь abc777def", "Проверь abc def", false}, // a cut inside a word adds one
+		{"abc777def", "abc def", false},
+		{"в саду", "", true},
+	} {
+		if got := asProject(c.text, c.rest); got != c.want {
+			t.Errorf("%q without %q: %v", c.text, c.rest, got)
 		}
 	}
 }

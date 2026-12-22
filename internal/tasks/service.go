@@ -14,6 +14,7 @@ import (
 
 	"github.com/veqri/veqri/internal/agent"
 	"github.com/veqri/veqri/internal/core"
+	"github.com/veqri/veqri/internal/ids"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/store"
 )
@@ -152,6 +153,11 @@ func (s *Service) recover(ctx context.Context) error {
 		if broken, err = queryTasks(ctx, tx, "t.state IN ('running', 'waiting')"); err != nil {
 			return err
 		}
+		for _, task := range broken {
+			if err := s.remind(ctx, tx, task.ID); err != nil {
+				return err
+			}
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE tasks SET state = 'interrupted', activity = '', error = ?, ended_at = ?, updated_at = ?
 WHERE state IN ('running', 'waiting')`, s.say(
 			"Работа прервалась: VEQRI перезапустился. Скажите «продолжай», и агент закончит.",
@@ -167,6 +173,30 @@ WHERE state IN ('running', 'waiting')`, s.say(
 		s.alert(ctx, task, task.Title)
 	}
 	return nil
+}
+
+// reminder is the origin of the text that remind leaves, one in each task.
+const reminder = "reminder:"
+
+// remind makes the agent of a broken task hear again what it was asked for, in front
+// of the owner's next words. An agent reads what is added to a turn only between
+// two steps, so what was sent during a long command may be lost.
+func (s *Service) remind(ctx context.Context, tx *sql.Tx, taskID string) error {
+	asked, n, err := sentTexts(ctx, tx, taskID)
+	if err != nil || n < 2 { // the first one is where the conversation begins
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO task_inbox(id, task_id, origin, text, created_at) VALUES (?, ?, ?, ?, ?)",
+		ids.New(), taskID, reminder+taskID, s.say("Работа прервалась. Я просил:", "The work was cut short. I had asked:")+"\n"+asked+"\n\n"+
+			s.say("Посмотри, что уже сделано в папке. Теперь:", "See what is already done in the folder. Now:"), store.Millis(time.Now()))
+	return err
+}
+
+// sentTexts returns what the owner has asked for in a task, one text in a line.
+func sentTexts(ctx context.Context, tx *sql.Tx, taskID string) (texts string, n int, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(group_concat(text, char(10) ORDER BY rowid), ''), COUNT(*)
+FROM task_inbox WHERE task_id = ? AND sent_at IS NOT NULL AND origin <> ?`, taskID, reminder+taskID).Scan(&texts, &n)
+	return texts, n, err
 }
 
 // dispatch gives every free folder to the first task that waits for it.

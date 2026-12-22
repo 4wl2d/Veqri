@@ -177,6 +177,9 @@ func TestEnviron(t *testing.T) {
 	if !slices.Contains(env, "CODEX_HOME=/work/codex") || !slices.Contains(env, "LAMP=teal") {
 		t.Error("the owner's variables are lost")
 	}
+	if !slices.Contains(env, "npm_config_update_notifier=false") {
+		t.Error("npm asks for the network to look for a new version of itself")
+	}
 	if !slices.ContainsFunc(env, func(entry string) bool {
 		return strings.HasPrefix(entry, "PATH=/usr/bin:") && strings.Contains(entry, "/opt/homebrew/bin")
 	}) {

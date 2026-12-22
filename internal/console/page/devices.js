@@ -36,7 +36,8 @@ export default function devices() {
           device.online ? t('на связи', 'online') : device.seenAt ? t('последний раз на связи ', 'last seen ') + when(device.seenAt) : t('ещё не подключался', 'never connected'))),
       h('button', { id: 'revoke-' + device.id, onclick: act(async () => {
         const sure = await ask(t(`Отключить «${device.name}»?`, `Disconnect “${device.name}”?`),
-          t('Чтобы вернуть устройство, понадобится новый код.', 'It needs a new code to come back.'), t('Отключить', 'Disconnect'))
+          t('Чтобы вернуть устройство, понадобится новый код. Виджет и всплывающие сообщения останутся на нём, пока вы не смените ключ: veqri widget --new.',
+            'It needs a new code to come back. It keeps the widget and pop-ups until you change their key: veqri widget --new.'), t('Отключить', 'Disconnect'))
         if (!sure) return
         await api('DELETE', 'devices/' + device.id)
         await load()
@@ -72,8 +73,8 @@ export default function devices() {
 
   const widget = h('div', { class: 'card' },
     h('h2', {}, t('Виджет и всплывающие сообщения', 'Widget and pop-ups')),
-    h('p', {}, t('Они работают, когда приложение на очках закрыто. Ключ вставьте на странице VEQRI в Even App.',
-      'They work while the app on the glasses is closed. Paste the key on the VEQRI page in the Even App.')),
+    h('p', {}, t('Они работают, когда приложение на очках закрыто. Ключ нужен при его сборке.',
+      'They work while the app on the glasses is closed. Its build needs the key.')),
     h('div', { class: 'buttons' }, h('button', { id: 'widget', onclick: act(async () => {
       const { key } = await api('GET', 'widget')
       await navigator.clipboard.writeText(key)

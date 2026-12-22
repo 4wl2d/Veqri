@@ -1,5 +1,5 @@
-// Package when finds the time in a spoken sentence and writes times the way
-// people say them, in Russian and English.
+// Package when writes times the way people say them, in Russian and English, and
+// reads the ones that a model writes.
 package when
 
 import (
@@ -44,23 +44,6 @@ func Day(lang proto.Lang, t, now time.Time) string {
 // At is "завтра в 09:00".
 func At(lang proto.Lang, t, now time.Time) string {
 	return Day(lang, t, now) + core.Text(lang, " в ", " at ") + t.In(now.Location()).Format("15:04")
-}
-
-// In is how long until something: "через 1 ч 5 мин".
-func In(lang proto.Lang, d time.Duration) string {
-	minutes := int(d.Round(time.Minute) / time.Minute)
-	hours, minutes := minutes/60, minutes%60
-	h, m := core.Text(lang, "ч", "h"), core.Text(lang, "мин", "min")
-	in := core.Text(lang, "через", "in")
-	switch {
-	case hours == 0 && minutes <= 0:
-		return core.Text(lang, "сейчас", "now")
-	case hours == 0:
-		return fmt.Sprintf("%s %d %s", in, minutes, m)
-	case minutes == 0:
-		return fmt.Sprintf("%s %d %s", in, hours, h)
-	}
-	return fmt.Sprintf("%s %d %s %d %s", in, hours, h, minutes, m)
 }
 
 // Midnight is the start of t's day in t's zone.

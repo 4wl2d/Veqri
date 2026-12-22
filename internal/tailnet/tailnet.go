@@ -111,10 +111,10 @@ func (n *Node) on() bool {
 
 // Up connects the core to the private network, now and after every start.
 func (n *Node) Up() error {
-	if err := securefs.EnsurePrivateDir(n.o.Dir); err != nil {
+	if err := securefs.Dir(n.o.Dir); err != nil {
 		return err
 	}
-	if err := securefs.WritePrivateFile(n.marker(), nil); err != nil {
+	if err := securefs.Write(n.marker(), nil); err != nil {
 		return err
 	}
 	n.mu.Lock()

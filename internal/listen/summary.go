@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/veqri/veqri/internal/ids"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -58,7 +59,7 @@ const summaryFormat = `Answer with one JSON object and nothing else:
 - text: what it was about and what came out of it, two or three short sentences.
 - agreements: what both sides agreed on, a short sentence each, at most 6. Empty when there was nothing.
 - followUps: what the owner has to do or wants to keep, at most 6, each understandable on its own. kind is "event" for a meeting at a known date and time, "reminder" for something to do or to bring up, "task" only for work on software that a coding agent can do, "note" for a fact to keep.
-- when: the local date and time, only if it was said or follows clearly. minutes: the length of an event, only if it was said. Leave both out otherwise.`
+- when: the local date and time, only if it was said or follows clearly; 09:00 for a reminder when only the day was said. minutes: the length of an event, only if it was said. Leave both out otherwise.`
 
 const summarySystem = `Summarise a conversation for the owner of smart glasses who took part in it. The data is an automatic transcript: "you" is the owner, "other" is the other side, "unknown" is either of them. Some words are misheard: take the likely meaning and never invent anything.
 Write in %s.
@@ -155,17 +156,17 @@ func readSummary(answer string, zone *time.Location) (*summary, error) {
 	if err := json.Unmarshal([]byte(object(answer)), &in); err != nil {
 		return nil, err
 	}
-	out := &summary{Text: cut(in.Text, summaryLength)}
+	out := &summary{Text: phrase.Cut(in.Text, summaryLength)}
 	if out.Text == "" {
 		return nil, errors.New("text is empty")
 	}
 	for _, agreement := range in.Agreements {
-		if agreement = cut(agreement, itemLength); agreement != "" && len(out.Agreements) < itemLimit {
+		if agreement = phrase.Cut(agreement, itemLength); agreement != "" && len(out.Agreements) < itemLimit {
 			out.Agreements = append(out.Agreements, agreement)
 		}
 	}
 	for _, f := range in.FollowUps {
-		next := followUp{FollowUp: proto.FollowUp{ID: ids.New(), Text: cut(f.Text, itemLength), Kind: f.Kind}}
+		next := followUp{FollowUp: proto.FollowUp{ID: ids.New(), Text: phrase.Cut(f.Text, itemLength), Kind: f.Kind}}
 		if next.Text == "" {
 			return nil, errors.New("a follow-up has no text")
 		}
@@ -198,11 +199,11 @@ func (s *Service) plain(answer string) *summary {
 	if field := textField.FindStringSubmatch(answer); field != nil {
 		var text string
 		if json.Unmarshal([]byte(field[1]), &text) == nil && strings.TrimSpace(text) != "" {
-			return &summary{Text: cut(text, summaryLength)}
+			return &summary{Text: phrase.Cut(text, summaryLength)}
 		}
 	}
 	if strings.ContainsAny(answer, "{}[]") {
 		return &summary{Text: s.text("Итог не получился.", "There is no summary."), failed: true}
 	}
-	return &summary{Text: cut(answer, summaryLength)}
+	return &summary{Text: phrase.Cut(answer, summaryLength)}
 }

@@ -209,6 +209,51 @@ func TestPhoneStepsInOnlyWithoutGoogle(t *testing.T) {
 	})
 }
 
+// A phone that keeps its calendar to itself sends an empty window.
+func TestNoSharedCalendarIsNotAFreeDay(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		send := func(events ...proto.Event) {
+			t.Helper()
+			if err := r.bus.Do(t.Context(), proto.RolePhone, "phone.calendar", proto.PhoneCalendar{Events: events}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		connector := r.Connector
+		r.Connector, r.shared = nil, false
+		stop := r.start()
+		send()
+		if agenda := r.read(); agenda.Source != "none" || agenda.Problem == "" {
+			t.Errorf("nothing is connected: %+v", agenda)
+		}
+		if _, err := r.Events(t.Context(), time.Now(), time.Now().AddDate(0, 0, 1)); code(err) != proto.Unavailable {
+			t.Errorf("no calendar counts as a free day: %v", err)
+		}
+		r.shared = true
+		send()
+		if agenda := r.read(); agenda.Source != "phone" || agenda.Problem != "" {
+			t.Errorf("an empty calendar that is shared: %+v", agenda)
+		}
+		stop()
+
+		// Google knows a meeting and fails for longer than an hour.
+		r.Connector, r.shared = connector, false
+		r.google.events["primary"] = []object{mine("call", "Созвон", "2000-01-04T15:00:00+03:00", "2000-01-04T16:00:00+03:00", nil)}
+		stop = r.start()
+		defer stop()
+		r.google.set(func() { r.google.down = errors.New("signed out") })
+		time.Sleep(80 * time.Minute)
+		send()
+		if agenda := r.read(); agenda.Source != "google" || agenda.Problem == "" || len(agenda.Events) != 1 {
+			t.Errorf("the saved meeting is gone: %+v", agenda)
+		}
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+		if raised := r.alerts.Raised(); len(raised) != 1 || raised[0].Title != "Созвон" {
+			t.Errorf("alerts %+v", raised)
+		}
+	})
+}
+
 func TestAllDayEventsFollowTheZone(t *testing.T) {
 	bubble(t, func(t *testing.T, r *rig) {
 		r.google.events["primary"] = []object{
@@ -293,7 +338,7 @@ func TestAlertsOncePerEvent(t *testing.T) {
 		stop = r.start()
 		watch(80 * time.Minute) // until 13:45
 		want(t, "alerts", raised, []string{
-			"12:20 calendar:call: Созвон / через 10 мин, в 12:30",
+			"12:20 calendar:call: Созвон / в 12:30",
 			"13:40 calendar:lunch: Пора выходить / Обед в 14:00, Невский 1",
 		})
 
@@ -309,7 +354,7 @@ func TestAlertsOncePerEvent(t *testing.T) {
 		watch(7 * time.Minute)
 		r.alerts.Fail(nil)
 		watch(20 * time.Minute)
-		want(t, "after the move", raised, []string{"14:23 calendar:lunch: Обед / через 7 мин, в 14:30"})
+		want(t, "after the move", raised, []string{"14:23 calendar:lunch: Обед / в 14:30"})
 		stop()
 	})
 }

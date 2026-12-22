@@ -160,7 +160,15 @@ func examples() []example {
 	if err != nil {
 		panic(err)
 	}
-	audio := AudioFrame{Speaker: 1, Stream: 258, Seq: 66051, PCM: []byte{0x00, 0x00, 0x34, 0x12, 0xff, 0x7f, 0x00, 0x80, 0xff, 0xff}}
+	const sound = "010102010302010000003412ff7f0080ffff"
+	frame, err := hex.DecodeString(sound)
+	if err != nil {
+		panic(err)
+	}
+	audio, err := DecodeAudio(frame)
+	if err != nil {
+		panic(err)
+	}
 
 	hello := Hello{
 		Protocol: Version, Role: RoleGlasses, App: "veqri-glasses/2.0.0", Lang: Russian,
@@ -171,7 +179,7 @@ func examples() []example {
 	list := []example{
 		plain("frame.audio", audioExample{
 			Speaker: audio.Speaker, Stream: audio.Stream, Seq: audio.Seq,
-			PCM: hex.EncodeToString(audio.PCM), Frame: hex.EncodeToString(EncodeAudio(audio)),
+			PCM: hex.EncodeToString(audio.PCM), Frame: sound,
 		}),
 		plain("frame.request.min", Request{ID: uuid(1), Op: "chat.stop"}),
 		plain("frame.answer.min", Response{Re: uuid(1), OK: true}),

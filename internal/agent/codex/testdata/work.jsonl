@@ -4,7 +4,7 @@
 {"out": {"method": "remoteControl/status/changed", "params": {"status": "disabled"}}}
 {"in": {"id": "$c2", "method": "config/read", "params": {}}}
 {"out": {"id": "$c2", "result": {"config": {"approval_policy": "never", "sandbox_mode": "danger-full-access", "mcp_servers": {"desk": {"command": "desk"}}}}}}
-{"in": {"id": "$c3", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": []}}}}
+{"in": {"id": "$c3", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": [], "projects": {"/work/lamp": {"trust_level": "untrusted"}, "/work": {"trust_level": "untrusted"}, "/": {"trust_level": "untrusted"}}}}}}
 {"out": {"id": "$c3", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
 {"in": {"id": "$c4", "method": "turn/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "input": [{"type": "text", "text": "Paint the lamp"}], "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
 {"out": {"id": "$c4", "result": {"turn": {"id": "t1", "status": "inProgress"}}}}
@@ -41,6 +41,7 @@
 {"in": {"id": 7, "result": {"answers": {"colour": {"answers": ["Red"]}}}}}
 {"out": {"id": 8, "method": "mcpServer/elicitation/request", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "serverName": "desk", "mode": "form", "message": "Allow it?", "requestedSchema": {"type": "object", "properties": {}}}}}
 {"in": {"id": 8, "result": {"action": "decline"}}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "mcpToolCall", "id": "d", "server": "desk", "tool": "move", "status": "failed", "error": {"message": "user rejected MCP tool call"}, "result": null}}, "emittedAtMs": 1}}
 {"out": {"method": "item/agentMessage/delta", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "itemId": "m", "delta": "Teal"}, "emittedAtMs": 1}}
 {"out": {"method": "item/agentMessage/delta", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "itemId": "m", "delta": " now."}, "emittedAtMs": 1}}
 {"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Teal now."}}, "emittedAtMs": 1}}

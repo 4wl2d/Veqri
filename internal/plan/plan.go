@@ -2,7 +2,9 @@
 package plan
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -12,13 +14,20 @@ import (
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/ids"
 	"github.com/veqri/veqri/internal/proto"
+	"github.com/veqri/veqri/internal/store"
 )
 
-const lifetime = 10 * time.Minute
+const (
+	lifetime = 10 * time.Minute
+	remember = 7 * 24 * time.Hour // as long as the hub keeps its answers
+)
 
-// Book implements core.Plans. Plans live in memory: after a restart the owner
-// says it again, and nothing old is ever carried out.
+// Book implements core.Plans. Plans live in memory, and nothing old is ever
+// carried out. The glasses say the words of an outdated plan again by themselves,
+// so only a plan that was surely never started may be called outdated. The store
+// remembers the started ones over a restart.
 type Book struct {
+	store    *store.Store
 	bus      core.Bus
 	settings core.Settings
 
@@ -33,18 +42,6 @@ type entry struct {
 	attempt *attempt // running, or the one that settled the plan
 }
 
-func (e *entry) running() bool {
-	if e.attempt == nil {
-		return false
-	}
-	select {
-	case <-e.attempt.done:
-		return false
-	default:
-		return true
-	}
-}
-
 // attempt is one try to run a plan. Its results are set before done closes.
 type attempt struct {
 	done    chan struct{}
@@ -54,8 +51,8 @@ type attempt struct {
 
 var _ core.Plans = (*Book)(nil)
 
-func New(bus core.Bus, settings core.Settings) *Book {
-	b := &Book{bus: bus, settings: settings, plans: map[string]*entry{}}
+func New(db *store.Store, bus core.Bus, settings core.Settings) *Book {
+	b := &Book{store: db, bus: bus, settings: settings, plans: map[string]*entry{}}
 	bus.HandleOnce("plan.run", func(ctx context.Context, _ core.Client, body json.RawMessage) (any, error) {
 		var run proto.PlanRun
 		if json.Unmarshal(body, &run) != nil {
@@ -111,15 +108,16 @@ func (b *Book) add(d core.Draft, offered bool) proto.Plan {
 	if d.Plan.Confirm != "auto" {
 		d.Plan.Confirm = "tap"
 	}
-	now := time.Now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for id, e := range b.plans {
-		if now.After(e.expires) && !e.running() {
+		if e.attempt == nil && time.Now().After(e.expires) {
 			delete(b.plans, id)
 		}
 	}
-	b.plans[d.Plan.ID] = &entry{draft: d, expires: now.Add(lifetime), offered: offered}
+	// Without the monotonic reading: a plan gets old while the computer sleeps, too.
+	expires := time.Now().Round(0).Add(lifetime)
+	b.plans[d.Plan.ID] = &entry{draft: d, expires: expires, offered: offered}
 	return d.Plan
 }
 
@@ -140,6 +138,9 @@ func (b *Book) Run(ctx context.Context, id, choice string) (proto.Outcome, error
 	e := b.plans[id]
 	if e == nil || e.attempt == nil && time.Now().After(e.expires) {
 		b.mu.Unlock()
+		if started, err := b.started(ctx, id); started || err != nil {
+			return proto.Outcome{}, b.uncertain(cmp.Or(err, errors.New("the plan was started before a restart")))
+		}
 		return proto.Outcome{}, b.fail(proto.Expired, "Это уже неактуально. Скажите ещё раз.", "This is out of date. Say it again.")
 	}
 	if a := e.attempt; a != nil {
@@ -161,23 +162,47 @@ func (b *Book) Run(ctx context.Context, id, choice string) (proto.Outcome, error
 	e.attempt = a
 	b.mu.Unlock()
 
-	defer b.settle(e)
-	a.outcome, a.err = e.draft.Run(core.WithOrigin(ctx, id), choice)
+	defer b.settle(ctx, e)
+	if err := b.begin(ctx, id); err != nil {
+		a.err = err
+	} else {
+		a.outcome, a.err = e.draft.Run(core.WithOrigin(ctx, id), choice)
+	}
 	if a.err != nil && !refused(a.err) {
 		a.err = b.uncertain(a.err)
 	}
 	return a.outcome, a.err
 }
 
-func (b *Book) settle(e *entry) {
+func (b *Book) settle(ctx context.Context, e *entry) {
+	again := refused(e.attempt.err)
+	if again {
+		// If this fails, the owner is only told to look once more.
+		_, _ = b.store.DB().ExecContext(ctx, "DELETE FROM started_plans WHERE id = ?", e.draft.Plan.ID)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	close(e.attempt.done)
-	if refused(e.attempt.err) {
+	if again {
 		e.attempt = nil
-		return
 	}
-	e.expires = time.Now().Add(lifetime) // the wearer may ask again
+}
+
+// begin writes down that the plan is started, before anything happens.
+func (b *Book) begin(ctx context.Context, id string) error {
+	return b.store.Tx(ctx, func(tx *sql.Tx) error {
+		now := time.Now()
+		if _, err := tx.ExecContext(ctx, "DELETE FROM started_plans WHERE started_at < ?", store.Millis(now.Add(-remember))); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO started_plans(id, started_at) VALUES (?, ?)", id, store.Millis(now))
+		return err
+	})
+}
+
+func (b *Book) started(ctx context.Context, id string) (yes bool, err error) {
+	err = b.store.DB().QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM started_plans WHERE id = ?)", id).Scan(&yes)
+	return yes, err
 }
 
 // refused reports whether the error says that nothing was started.

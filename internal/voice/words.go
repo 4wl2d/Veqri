@@ -30,23 +30,26 @@ func phrases(lists ...string) map[string]bool {
 	return set
 }
 
+const stopWords = "стоп|остановись|останови|остановить|stop|stop it"
+
 // Answers to an agent that asks for permission. Only a whole phrase counts:
 // "разреши" inside a longer sentence may well follow a "не".
 var (
+	allow = phrases(
+		"да|да конечно|да разреши|да разрешаю|да можно|разреши|разрешаю|разрешить|можно|одобряю|подтверждаю",
+		"yes|yes please|yes allow|yes allow it|allow|allow it|approve|approved|yes approve")
 	allowOnce = phrases(
-		"да|да разреши|да разрешаю|да разреши один раз|да можно|разреши|разрешаю|разрешить|можно|одобряю|подтверждаю",
-		"разреши один раз|разрешаю один раз|разрешить один раз|разреши 1 раз|разрешить 1 раз|один раз|только один раз",
-		"yes|yes allow|yes allow it|yes allow once|allow|allow it|allow once|allow it once|allow this once|just once|approve|approved|yes approve")
+		"да разреши один раз|разреши один раз|разрешаю один раз|разрешить один раз|разреши 1 раз|разрешить 1 раз|один раз|только один раз",
+		"yes allow once|allow once|allow it once|allow this once|just once")
 	allowSession = phrases(
 		"разреши на сессию|разрешить на сессию|разреши на всю сессию|разреши до конца сессии|разреши до конца|разреши до конца задачи|разрешай до конца задачи",
 		"allow for session|allow for this session|allow for the session|allow for the whole session|allow until the end")
 	deny = phrases(
 		"нет|нет запрети|нет запрещаю|нет не разрешаю|нет не разрешай|нет нельзя|нет не надо",
-		"запрети|запрещаю|запретить|не разрешаю|не разрешай|не разрешать|нельзя|не надо|отклони|отклонить|откажи",
+		"запрети|запрещаю|запретить|не разрешаю|не разрешай|не разрешать|нельзя|не надо|отклони|отклонить|отклоняю",
+		"откажи|отказать|отказываю|отмена|отмени|не нужно|не делай|cancel|cancel it|nope",
 		"no|no deny|no deny it|no dont|no dont allow|no dont allow it|deny|deny it|dont allow|dont allow it|do not allow|do not allow it|reject|reject it|no reject it")
-	denyAndStop = phrases(
-		"стоп|остановись|останови|остановить|нет остановись|нет стоп|запрети и остановись|запретить и остановить",
-		"stop|stop it|no stop|deny and stop")
+	denyAndStop = phrases(stopWords, "нет остановись|нет стоп|запрети и остановись|запретить и остановить|no stop|deny and stop")
 
 	// aboutPermission finds phrases that were probably meant as an answer.
 	aboutPermission = regexp.MustCompile(`разреш|запре[тщ]|allow|deny|approve|reject`)
@@ -61,6 +64,13 @@ func verdict(text string, choices []proto.RequestChoice) string {
 		}
 	}
 	switch {
+	case allow[words]: // the first way to allow is the smallest one that is offered
+		for _, c := range choices {
+			if c.Allows {
+				return c.Key
+			}
+		}
+		return agent.ChoiceOnce
 	case allowOnce[words]:
 		return agent.ChoiceOnce
 	case allowSession[words]:
@@ -113,7 +123,9 @@ var (
 
 	// Words before the name: "эй, Клод", "попроси Кодекс", "ask Claude to".
 	beforeName = phrases("эй|ей|хей|окей|ок|ну|так|а|слушай|привет|hey|hi|ok|okay|so",
+		"хорошо|давай|значит|пожалуйста|please",
 		"попроси|скажи|передай|поручи|пусть|спроси|ask|tell|let|have")
+	hesitation = regexp.MustCompile(`^(э+м*|м+|u+[hm]+)$`)
 )
 
 type span struct {
@@ -135,7 +147,7 @@ func spans(text string) []span {
 // follows it.
 func addressed(text string) (to proto.AgentID, rest string, ok bool) {
 	words := spans(text)
-	for len(words) > 1 && beforeName[words[0].word] {
+	for len(words) > 1 && (beforeName[words[0].word] || hesitation.MatchString(words[0].word)) {
 		words = words[1:]
 	}
 	if len(words) == 0 {
@@ -185,11 +197,30 @@ func sentence(text string) string {
 
 // Questions about an agent rather than work for it: "Клод закончил?"
 var progress = phrases(
-	"закончил|ты закончил|уже закончил|готов|ты готов|готово|работает|еще работает|ты работаешь|ты еще работаешь|как дела|что делает|что ты делаешь|что там|статус",
-	"done|are you done|is it done|finished|have you finished|are you finished|still working|status|what are you doing")
+	"закончил|ты закончил|уже закончил|ты там закончил|готов|ты готов|готово|работает|еще работает|ты работаешь|ты еще работаешь",
+	"как дела|как там дела|что делает|что ты делаешь|что ты сейчас делаешь|что там|статус",
+	"done|are you done|is it done|finished|have you finished|are you finished|still working|status|what are you doing|what are you doing now")
+
+// halt is said to an agent that should stop: "Клод, хватит".
+var halt = phrases(stopWords, "стой|хватит|отмена|отмени|отмени задачу|останови задачу|cancel|cancel it|cancel the task|stop the task")
 
 // A phrase that names no project but speaks about one.
 var someProject = regexp.MustCompile(`(^| )(проект[а-я]*|репозитори[а-я]*|project|repo|repository)( |$)`)
+
+var leads = regexp.MustCompile(`^(в|во|на|для|по|in|on|for|at|inside|within) `)
+
+// asProject reports whether the words that rest lacks were said of a project: "in the
+// project garden", or "in garden" at the edge of the sentence. Elsewhere a name may
+// be an ordinary word: "fix the title on the garden page".
+func asProject(text, rest string) bool {
+	all, left := strings.Fields(plain(text)), strings.Fields(plain(rest))
+	at := 0
+	for at < min(len(all), len(left)) && all[at] == left[at] {
+		at++
+	}
+	cut := strings.Join(all[at:max(at, at+len(all)-len(left))], " ")
+	return someProject.MatchString(cut) || leads.MatchString(cut) && (at == 0 || at == len(left))
+}
 
 // goTo matches the words in front of a screen's name: "открой мой …".
 var goTo = regexp.MustCompile(`^(открой|открыть|покажи|показать|перейди|перейти|вернись|вернуться|зайди|иди|` +

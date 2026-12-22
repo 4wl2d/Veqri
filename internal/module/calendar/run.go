@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/veqri/veqri/internal/core"
-	"github.com/veqri/veqri/internal/module/phrase"
 	"github.com/veqri/veqri/internal/module/when"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -165,7 +165,8 @@ func (m *Module) alert(ctx context.Context, records []record, now time.Time) {
 			body = phrase.Short(m.title(r), 60) + m.text(" в ", " at ") + clock + place
 		case isSoon && !soonRaised:
 			title = phrase.Short(m.title(r), 60)
-			body = when.In(m.lang(), r.Start.Sub(now)) + m.text(", в ", ", at ") + clock + place
+			// Only the time: the pop-up may wait until the glasses app is closed.
+			body = m.text("в ", "at ") + clock + place
 		default:
 			continue
 		}
@@ -205,7 +206,12 @@ func (m *Module) fromPhone(ctx context.Context, from core.Client, body json.RawM
 		}
 		records = append(records, fromEvent(e, m.Settings.Zone()))
 	}
-	if err := m.replace(ctx, phone, unique(records)); err != nil {
+	err := m.replace(ctx, phone, unique(records))
+	if err == nil && len(records) == 0 && m.Shared != nil && !m.Shared() {
+		// That is no calendar, and not a free one.
+		_, err = m.Store.DB().ExecContext(ctx, "DELETE FROM kv WHERE key = ?", "calendar."+phone)
+	}
+	if err != nil {
 		return nil, err
 	}
 	m.changed()

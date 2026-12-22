@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -23,10 +24,13 @@ const (
 // owner's AGENTS.md, which is written for work on code.
 const notCoding = "This is a conversation, not work on code. Instructions for coding agents, such as AGENTS.md, do not apply here."
 
-// builtIn goes with every task. The owner's MCP servers run outside the sandbox,
-// so what they change is asked about one by one, and the owner's AGENTS.md may
-// prefer them for work that needs no permission at all.
-const builtIn = "The owner answers permission questions on smart glasses. In this folder you may edit files and run commands without asking, with the shell and apply_patch. MCP tools that change something ask the owner every time, so use one only when nothing built in can do the job, whatever other instructions recommend."
+// builtIn goes with every task. Codex leaves out the AGENTS.md of a project it
+// does not trust, see attach. The owner's MCP servers run outside the sandbox, so
+// what they change is asked about one by one, and the owner's AGENTS.md may prefer
+// them for work that needs no permission at all. Codex itself asks before `rm -f`,
+// and its question does not tell whether the command would leave the sandbox, so
+// it cannot be answered without the owner.
+const builtIn = "Your first command only reads the AGENTS.md of this project, if there is one. Look at what it says before you do anything else, and follow it. The owner answers permission questions on smart glasses. In this folder you may edit files and run commands without asking, with the shell and apply_patch. Delete with `rm` and `rm -r`: every `rm -f` and `rm -rf` asks the owner. MCP tools that change something ask the owner every time, so use one only when nothing built in can do the job, whatever other instructions recommend."
 
 // session is one thread. It is loaded in an app server while it is used and
 // resumed when it is needed again.
@@ -115,7 +119,11 @@ func (s *session) attach(ctx context.Context) error {
 		defer server.release()
 		params["baseInstructions"], params["developerInstructions"] = talk.System, notCoding
 		params["config"] = talkConfig(server, talk)
+		params["ephemeral"] = true // other people speak in some of them
 	} else {
+		if err := checkRules(); err != nil {
+			return err
+		}
 		if server, err = s.provider.workServer(ctx); err != nil {
 			return err
 		}
@@ -129,6 +137,7 @@ func (s *session) attach(ctx context.Context) error {
 			"sandbox_workspace_write.network_access":      false,
 			"sandbox_workspace_write.writable_roots":      []string{},
 			"shell_environment_policy.set." + cli.MarkVar: s.mark,
+			"projects": untrusted(s.options.Dir),
 		}
 		s.mu.Unlock()
 	}
@@ -149,6 +158,17 @@ func (s *session) attach(ctx context.Context) error {
 	defer s.mu.Unlock()
 	s.server, s.thread = server, thread
 	return nil
+}
+
+// untrusted makes Codex leave out the .codex of a project and of the folders
+// above it: its rules and tool servers would work outside the sandbox.
+func untrusted(dir string) map[string]any {
+	projects := map[string]any{}
+	for projects[dir] == nil {
+		projects[dir] = map[string]string{"trust_level": "untrusted"}
+		dir = filepath.Dir(dir)
+	}
+	return projects
 }
 
 func talkConfig(server *server, talk *agent.Talk) map[string]any {
@@ -219,7 +239,12 @@ func (s *session) deliver(ctx context.Context, text string) error {
 			"threadId": s.Thread(), "expectedTurnId": turn, "input": input,
 		}, nil)
 		if err == nil {
-			s.forgetQuestion()
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.withdraw(s.asked) // the owner has written something else
+			if s.held != nil {
+				s.finish(*s.held) // the turn has ended meanwhile
+			}
 			return nil
 		}
 		if _, refused := errors.AsType[*rpcError](err); !refused {
@@ -242,7 +267,6 @@ func (s *session) deliver(ctx context.Context, text string) error {
 	} else if s.options.Talk != nil {
 		params["effort"] = talkEffort
 	}
-	s.forgetQuestion()
 	s.mu.Lock()
 	s.running, s.last, s.plan = true, "", ""
 	s.mu.Unlock()
@@ -257,6 +281,7 @@ func (s *session) deliver(ctx context.Context, text string) error {
 	if err != nil {
 		if _, refused := errors.AsType[*rpcError](err); refused {
 			s.running = false
+			s.releaseLater()
 		}
 		return err
 	}
@@ -309,6 +334,11 @@ func (s *session) Answer(ctx context.Context, id, choice string, answers []proto
 		s.mu.Unlock()
 		return s.answerLater(ctx, r, choice, answers)
 	}
+	if choice == agent.ChoiceStop {
+		delete(s.open, id)
+		s.mu.Unlock()
+		return s.Interrupt(ctx) // most kinds of requests have no answer that stops the turn
+	}
 	defer s.mu.Unlock()
 	delete(s.open, id)
 	s.grants.Add(r.AgentRequest, choice)
@@ -354,17 +384,6 @@ func (s *session) answerLater(ctx context.Context, r *openRequest, choice string
 		s.finish(*s.held)
 	}
 	return nil
-}
-
-// forgetQuestion closes a question that Codex does not wait for, because the
-// owner has written something else.
-func (s *session) forgetQuestion() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.asked != "" {
-		s.withdraw(s.asked)
-	}
-	s.held = nil
 }
 
 // finish ends the turn. s.mu is held.
@@ -419,13 +438,14 @@ func (s *session) release() {
 	server.unsubscribe(s.thread)
 }
 
-// lost handles the end of the server. A turn is lost with it, and the closed
-// channel tells so. Without one the next message loads the thread again.
+// lost handles the end of the server. A turn is lost with it, or a conversation,
+// and the closed channel tells so. Otherwise the next message loads the thread
+// again.
 func (s *session) lost() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.server = nil
-	if !s.running || s.closed {
+	if s.closed || !s.running && s.options.Talk == nil {
 		return
 	}
 	for id := range s.open {
@@ -468,13 +488,7 @@ func (s *session) Close() error {
 	if running {
 		_ = server.call(ctx, "turn/interrupt", map[string]string{"threadId": thread, "turnId": turn}, nil)
 	}
-	if s.options.Talk != nil {
-		// Short conversations would bury the owner's own threads in the Codex app.
-		if server.call(ctx, "thread/archive", about, nil) == nil {
-			return nil
-		}
-		// Nothing was said in it, so there is nothing to put away.
-	} else {
+	if s.options.Talk == nil {
 		_ = server.call(ctx, "thread/backgroundTerminals/clean", about, nil)
 	}
 	err := server.call(ctx, "thread/unsubscribe", about, nil)

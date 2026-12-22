@@ -1,6 +1,7 @@
 package launchd
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -94,26 +95,45 @@ func TestInstallRefusesRelativePaths(t *testing.T) {
 	}
 }
 
-func TestPlistIsWellFormed(t *testing.T) {
-	text := string(Agent{Program: "/Apps & Tools/veqri", Home: "/Users/anna/<core>", Path: "/a:/b"}.plist())
-	decoder := xml.NewDecoder(strings.NewReader(text))
-	var words []string
+// words returns the texts between the tags of the plist.
+func words(t *testing.T, agent Agent) (words []string) {
+	t.Helper()
+	decoder := xml.NewDecoder(bytes.NewReader(agent.plist()))
 	for {
 		token, err := decoder.Token()
 		if err == io.EOF {
-			break
+			return words
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if chars, ok := token.(xml.CharData); ok {
+		if chars, ok := token.(xml.CharData); ok && len(bytes.TrimSpace(chars)) > 0 {
 			words = append(words, string(chars))
 		}
 	}
+}
+
+func TestPlistIsWellFormed(t *testing.T) {
+	found := words(t, Agent{Program: "/Apps & Tools/veqri", Home: "/Users/anna/<core>", Path: "/a:/b"})
 	for _, want := range []string{"/Apps & Tools/veqri", "/Users/anna/<core>", "/a:/b", "/Users/anna/<core>/logs/launchd.log"} {
-		if !slices.Contains(words, want) {
+		if !slices.Contains(found, want) {
 			t.Errorf("%q is missing", want)
 		}
+	}
+}
+
+func TestAgentsKeepTheOwnersUmask(t *testing.T) {
+	if slices.Contains(words(t, Agent{}), "Umask") {
+		t.Error("what the agents write in a project would be closed to other users")
+	}
+}
+
+// Of caffeinate's options only -s ends on battery.
+func TestABatteryIsNotDrained(t *testing.T) {
+	found := words(t, Agent{Program: "/veqri"})
+	at := slices.Index(found, "ProgramArguments") + 1
+	if got := found[at : at+4]; !slices.Equal(got, []string{"/usr/bin/caffeinate", "-s", "/veqri", "serve"}) {
+		t.Errorf("the core runs as %q", got)
 	}
 }
 

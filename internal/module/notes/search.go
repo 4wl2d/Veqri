@@ -51,14 +51,37 @@ func stem(word string) string {
 	return word
 }
 
+const consonants = "бвгджзклмнпрстфхцчшщ"
+
+// fleeting adds the stems whose last vowel comes and goes: "рынок" and "рынка",
+// "окно" and "окон". Shorter ones would begin too many other words.
+func fleeting(stem string) []string {
+	stems := []string{stem}
+	letters := []rune(stem)
+	last := len(letters) - 1
+	if last < 2 || !strings.ContainsRune(consonants, letters[last]) {
+		return stems
+	}
+	start, end := string(letters[:last]), string(letters[last])
+	switch before := letters[last-1]; {
+	case (before == 'о' || before == 'е') && last > 2:
+		stems = append(stems, string(letters[:last-1])+end)
+	case strings.ContainsRune(consonants, before):
+		stems = append(stems, start+"о"+end, start+"е"+end)
+	}
+	return stems
+}
+
 // term looks for words that begin with the stem. The index tells ё from е and
 // people rarely do, so every е may also be a ё.
 func term(word string) string {
-	base := stem(strings.ReplaceAll(word, "ё", "е"))
-	forms := []string{`"` + base + `"*`}
-	for i, r := range base {
-		if r == 'е' {
-			forms = append(forms, `"`+base[:i]+"ё"+base[i+len("е"):]+`"*`)
+	var forms []string
+	for _, base := range fleeting(stem(strings.ReplaceAll(word, "ё", "е"))) {
+		forms = append(forms, `"`+base+`"*`)
+		for i, r := range base {
+			if r == 'е' {
+				forms = append(forms, `"`+base[:i]+"ё"+base[i+len("е"):]+`"*`)
+			}
 		}
 	}
 	return "(" + strings.Join(forms, " OR ") + ")"

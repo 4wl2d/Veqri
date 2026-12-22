@@ -89,8 +89,8 @@ func TestWork(t *testing.T) {
 		t.Errorf("done = %q after %q", done.Text, clitest.Lines(before))
 	}
 	for _, event := range before {
-		if event.Kind == agent.EventLog && strings.Contains(event.Text, "push") {
-			t.Error("a refused command is in the log")
+		if event.Kind == agent.EventLog && (strings.Contains(event.Text, "push") || strings.Contains(event.Text, "move")) {
+			t.Errorf("what was refused is in the log: %s", event.Text)
 		}
 	}
 }
@@ -100,6 +100,9 @@ func TestQuestionWithoutWaiting(t *testing.T) {
 	clitest.Send(t, s, "Ask me")
 	asked, _ := clitest.Next(t, s, soon, agent.EventRequest)
 	ended(t, s) // the turn is over, but the task is not
+	if s.Answer(t.Context(), asked.Request.ID, agent.ChoiceAnswer, clitest.Answers(asked.Request, "2")) == nil {
+		t.Error("the refused answer was taken")
+	}
 	clitest.Answer(t, s, asked.Request, agent.ChoiceAnswer, clitest.Answers(asked.Request, "2")...)
 	done, before := clitest.Next(t, s, soon, agent.EventDone)
 	if done.Text != "Blue." || slices.ContainsFunc(before, func(e agent.Event) bool { return e.Kind == agent.EventRequest }) {
@@ -122,6 +125,14 @@ func TestQuestionWithoutWaiting(t *testing.T) {
 	}
 	if err := s.Answer(t.Context(), asked.Request.ID, agent.ChoiceDeny, nil); !errors.Is(err, agent.ErrNotOpen) {
 		t.Errorf("a late answer: %v", err)
+	}
+
+	// The turn may be over before Codex says that it took a text.
+	clitest.Send(t, s, "Ask and go on")
+	clitest.Next(t, s, soon, agent.EventRequest)
+	clitest.Send(t, s, "Any colour")
+	if done, _ = clitest.Next(t, s, soon, agent.EventDone); done.Text != "Green." {
+		t.Errorf("done = %q", done.Text)
 	}
 }
 
@@ -161,6 +172,63 @@ func TestSteerInterruptFail(t *testing.T) {
 	clitest.Send(t, s, "Fail")
 	if failed, _ := clitest.Next(t, s, soon, agent.EventFailed); failed.Text != "Usage limit" {
 		t.Errorf("failed = %q", failed.Text)
+	}
+}
+
+// One push opens several connections and is one question. The next is another.
+func TestPushAsksEveryTime(t *testing.T) {
+	s := begin(t, provider(t, "push"), agent.Options{Dir: project})
+	clitest.Send(t, s, "Paint")
+	for _, choice := range []string{agent.ChoiceOnce, agent.ChoiceDeny} {
+		asked, _ := clitest.Next(t, s, soon, agent.EventRequest)
+		if r := asked.Request; r.Detail != "code.example" || r.Reason != "git push https://code.example/lamp.git HEAD" || !r.Risky {
+			t.Errorf("request = %+v", r)
+		}
+		clitest.Answer(t, s, asked.Request, choice)
+	}
+	clitest.Next(t, s, soon, agent.EventDone)
+}
+
+// Codex has no answer that stops the turn for most kinds of questions.
+func TestStopInsteadOfAnAnswer(t *testing.T) {
+	s := begin(t, provider(t, "stop"), agent.Options{Dir: project})
+	clitest.Send(t, s, "Paint")
+	asked, _ := clitest.Next(t, s, soon, agent.EventRequest)
+	clitest.Answer(t, s, asked.Request, agent.ChoiceStop)
+	_, before := clitest.Next(t, s, soon, agent.EventStopped)
+	expect(t, before)
+}
+
+func TestRules(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	if err := checkRules(); err != nil {
+		t.Errorf("no rules at all: %v", err)
+	}
+	path := filepath.Join(home, "rules", "default.rules")
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const safe = "# prefix_rule(pattern=[\"ls\"], decision=\"allow\")\nprefix_rule(\n    pattern = [\"adb\"],\n    decision = \"forbidden\", # not \"allow\"\n)\n" +
+		"prefix_rule(pattern=[\"git\", \"push\"], decision='prompt', justification=\"allow it later\")\n"
+	for text, loose := range map[string]bool{
+		"": false, safe: false,
+		safe + `prefix_rule(pattern=["git", "push"], decision="allow")`: true,
+		`prefix_rule(pattern=["curl"])` + "\n" + safe:                   true,
+		safe + `network_rule(host="example.com", decision = "allow")`:   true,
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := New(Options{Bin: "/nowhere/codex"}).Open(t.Context(), agent.Options{Dir: project})
+		rules, refused := errors.AsType[*agent.RulesError](err)
+		if refused != loose || refused && (rules.File != path || !strings.Contains(err.Error(), path)) {
+			t.Errorf("%q: %v", text, err)
+		}
+		// The owner hears of it before the first task.
+		if _, told := errors.AsType[*agent.RulesError](New(Options{Bin: "/usr/bin/true"}).Check(t.Context())); told != loose {
+			t.Errorf("%q: Check tells about the rules: %v", text, told)
+		}
 	}
 }
 
@@ -227,6 +295,17 @@ func TestTalk(t *testing.T) {
 	}
 	if err := s.Close(); err != nil {
 		t.Error(err)
+	}
+}
+
+// Nothing is kept of a conversation, so it cannot go on in another child.
+func TestTalkEndsWithItsChild(t *testing.T) {
+	s := begin(t, provider(t, "talkcrash"), agent.Options{Talk: &agent.Talk{
+		System: "Be brief.", Search: true, MCP: &agent.MCP{Name: "lamp", URL: "http://127.0.0.1:1", Token: "invented-token"},
+	}})
+	expect(t, clitest.Rest(t, s, soon))
+	if s.Send(t.Context(), "Still there?") == nil {
+		t.Error("a lost conversation took a message")
 	}
 }
 

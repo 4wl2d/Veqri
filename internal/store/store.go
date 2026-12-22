@@ -38,9 +38,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, fmt.Errorf("create database directory: %w", err)
 		}
-		if err := securefs.CreateOrSecurePrivateFile(path); err != nil {
+		// SQLite gives the files that it adds the same mode.
+		file, err := securefs.Open(path, os.O_RDWR)
+		if err != nil {
 			return nil, fmt.Errorf("secure database file: %w", err)
 		}
+		_ = file.Close()
 	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -50,36 +53,28 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	s := &Store{db: db}
-	if err := s.prepare(ctx, path); err != nil {
+	if err := s.prepare(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *Store) prepare(ctx context.Context, path string) error {
+func (s *Store) prepare(ctx context.Context) error {
 	for _, pragma := range []string{
 		"PRAGMA busy_timeout = 5000",
 		"PRAGMA foreign_keys = ON",
 		"PRAGMA journal_mode = WAL",
-		"PRAGMA synchronous = NORMAL",
+		// What was confirmed to a client outlives a loss of power: every commit waits
+		// for the disk, and on a Mac that takes both.
+		"PRAGMA synchronous = FULL",
+		"PRAGMA fullfsync = ON",
 	} {
 		if _, err := s.db.ExecContext(ctx, pragma); err != nil {
 			return fmt.Errorf("configure database (%s): %w", pragma, err)
 		}
 	}
-	if err := s.migrate(ctx); err != nil {
-		return err
-	}
-	if path == ":memory:" {
-		return nil
-	}
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		if err := securefs.EnsurePrivateFileIfExists(path + suffix); err != nil {
-			return fmt.Errorf("secure database file: %w", err)
-		}
-	}
-	return nil
+	return s.migrate(ctx)
 }
 
 func (s *Store) migrate(ctx context.Context) error {

@@ -21,8 +21,7 @@ message; core tests write them, client tests decode them.
   is answered `{}` and pushes nothing when the set is the same.
 - Limits: a frame of 1 MiB, 64 topics, request ids of 64 characters, 64 requests at
   a time and 30 a second with bursts of 120, audio not counted. More is `busy`.
-  A client that says no hello within 10 s is closed. An address that brings 20
-  unknown tokens in a minute gets HTTP 429 for the rest of it.
+  A client that says no hello within 10 s is closed.
 
 ### Text frames
 
@@ -64,8 +63,9 @@ topic).
 
 `POST /v1/pair` with `{ code, name, role }` where role is `glasses` or `phone`.
 The code is 8 digits, single use, valid for 10 minutes, created with
-`veqri pair` or in the console. The answer is `{ deviceId, token, origin }`. Five
-wrong codes in a minute lock pairing for a minute. A failure is
+`veqri pair` or in the console. The answer is `{ deviceId, token, origin }`. An
+address that brings five wrong codes within a minute has to wait for up to a
+minute; others can go on pairing. A failure is
 `{ error: { code, message } }` with status 400 (not a code), 403 (wrong or used
 code), 429 (locked) or 500.
 
@@ -227,8 +227,9 @@ type Receipt = { title: string; detail?: string; open?: Link }
 2. Audio frames, sent after the answer to `speech.open`; the client buffers what it
    recorded meanwhile. `speech.partial { stream, text }` events arrive while speaking.
 3. `speech.close { stream, frames, cancel? }`. `frames` is how many were sent.
-   The answer is `{ text, plan?, open?, receipt? }` or error `bad_request` with a message
-   such as "Ничего не расслышал".
+   `cancel` drops the recording, also when it was closed before and is still being
+   recognised. The answer is `{ text, plan?, open?, receipt? }` or error `bad_request`
+   with a message such as "Ничего не расслышал".
 
 `speech.open` fails with `unavailable` when speech cannot be recognised at all. When
 `speech.close` fails with `unavailable`, the recording is still good: the client
@@ -244,10 +245,10 @@ What a spoken command becomes:
 
 | Heard | Result |
 |---|---|
-| Begins with an agent name ("Клод, …", "Codex, …") | plan that starts a task |
-| On a task screen | plan that continues this task, or answers its question. "Allow" and "deny" answer an approval at once and return a receipt. When the agent asked several questions, only `text` comes back, and the client fills in the answer |
+| Begins with an agent name ("Клод, …", "Codex, …") | plan that starts a task; "Клод, стоп" is a plan that stops its running one |
+| On a task screen, also with the name of its own agent | plan that continues this task, or answers its question. "Allow" and "deny" answer an approval at once and return a receipt. When the agent asked several questions, only `text` comes back, and the client fills in the answer |
 | On the agents screen with a project chosen | plan that starts a task there |
-| On a view that declares `talk` | that module handles it |
+| On a view that declares `talk` | that module handles it, or the assistant does |
 | The name of a screen ("Открой календарь", "Домой") | `open` |
 | Anything else | the assistant answers in `chat`; its tools may return a plan |
 
@@ -273,8 +274,11 @@ type Plan = {
 
 `plan.run { id, choice? }` → `Outcome`. `plan.drop { id }`. The countdown runs on
 the client; the core never runs a plan by itself. A plan expires after 10 minutes.
-Only starting or continuing an agent task may use `auto`. Messages to people and
-calendar changes always use `tap`.
+`expired` means that it surely never ran, so a client may offer the same words again.
+A plan that may have run before a restart of the core answers `internal` instead.
+Only a task that the wearer starts or continues in their own words may use `auto`.
+Messages to people, calendar changes and whatever the assistant prepares always use
+`tap`.
 
 ### Events
 

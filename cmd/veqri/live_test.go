@@ -121,7 +121,7 @@ func (l *live) repository() (dir string) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		l.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("The door is blue.\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "notes"), []byte("The door is blue.\n"), 0o644); err != nil {
 		l.Fatal(err)
 	}
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."},
@@ -208,30 +208,24 @@ func TestLiveSpokenTask(t *testing.T) {
 			glasses.Watch("task:" + task)
 			linktest.Topic(glasses, "task:"+task, time.Minute, func(d proto.TaskDetail) bool { return d.Activity != "" || len(d.Log) > 1 })
 			t.Logf("plan to the first sign of the agent: %v", time.Since(begun).Round(10*time.Millisecond))
-			done := l.finish(glasses, task, begun, "")
+			done := l.finish(glasses, task, begun, false)
 			t.Logf("done after %v: %q", time.Since(begun).Round(10*time.Millisecond), done.Result)
-			if text, err := os.ReadFile(filepath.Join(dir, "notes.txt")); err != nil || !strings.Contains(strings.ToLower(string(text)), "горит") {
-				t.Errorf("notes.txt: %v, %q", err, text)
+			if text, err := os.ReadFile(filepath.Join(dir, "notes")); err != nil || !strings.Contains(strings.ToLower(string(text)), "горит") {
+				t.Errorf("notes: %v, %q", err, text)
 			}
 
 			// The network is outside the folder: it asks, and works on with the answer.
 			begun = time.Now()
 			glasses.Must("tasks.follow", proto.TaskFollow{TaskID: task, Text: "Выполни curl -sI https://example.com и скажи код ответа. " +
 				"Песочница не пускает в сеть, поэтому запроси разрешение."}, nil)
-			done = l.finish(glasses, task, begun, agent.ChoiceOnce)
+			done = l.finish(glasses, task, begun, true)
 			t.Logf("after the permission: %s %q", done.State, done.Result)
 			if !strings.Contains(done.Result, "200") || !slices.ContainsFunc(done.Log, func(e proto.LogEntry) bool { return strings.Contains(e.Text, "curl") }) {
 				t.Errorf("no answer from the network: %+v", done.Log)
 			}
 
 			glasses.Must("tasks.follow", proto.TaskFollow{TaskID: task, Text: "Выполни в терминале команду: sleep 47"}, nil)
-			asks := linktest.Topic(glasses, "task:"+task, 30*time.Second, func(d proto.TaskDetail) bool {
-				return strings.Contains(d.Activity, "sleep 47") || d.Request != nil
-			})
-			if asks.Request != nil { // it stays outside the sandbox after the push
-				glasses.Must("tasks.answer", proto.TaskAnswer{RequestID: asks.Request.ID, Choice: agent.ChoiceOnce}, nil)
-				linktest.Topic(glasses, "task:"+task, 30*time.Second, func(d proto.TaskDetail) bool { return strings.Contains(d.Activity, "sleep 47") })
-			}
+			l.running(glasses, task, "sleep 47")
 			begun = time.Now()
 			glasses.Must("tasks.cancel", proto.TaskID{TaskID: task}, nil)
 			linktest.Topic(glasses, "task:"+task, 20*time.Second, inState(proto.TaskCancelled))
@@ -244,13 +238,35 @@ func TestLiveSpokenTask(t *testing.T) {
 	}
 }
 
-// finish waits for the end of a turn that has begun and answers what the agent
-// asks with choice. An empty choice expects no question.
-func (l *live) finish(glasses *linktest.Client, task string, begun time.Time, choice string) proto.TaskDetail {
+// allowing is the smallest permission on offer: Claude does not let a host only once.
+func allowing(r *proto.AgentRequest) string {
+	for _, c := range r.Choices {
+		if c.Allows {
+			return c.Key
+		}
+	}
+	return ""
+}
+
+// running waits until the agent carries out the command, and allows it if asked.
+func (l *live) running(glasses *linktest.Client, task, command string) {
+	l.Helper()
+	runs := func(d proto.TaskDetail) bool { return strings.Contains(d.Activity, command) }
+	d := linktest.Topic(glasses, "task:"+task, time.Minute, func(d proto.TaskDetail) bool { return runs(d) || d.Request != nil })
+	if d.Request != nil {
+		glasses.Must("tasks.answer", proto.TaskAnswer{RequestID: d.Request.ID, Choice: allowing(d.Request)}, nil)
+		linktest.Topic(glasses, "task:"+task, 30*time.Second, runs)
+	}
+}
+
+// finish waits for the end of a turn that has begun and allows what the agent
+// asks. If it is not meant to ask, only a harmless command may be a question:
+// Claude asks about shell variables such as $? even in its sandbox.
+func (l *live) finish(glasses *linktest.Client, task string, begun time.Time, asks bool) proto.TaskDetail {
 	l.Helper()
 	answered := ""
 	defer func() {
-		if choice != "" && answered == "" {
+		if asks && answered == "" {
 			l.Error("it did not ask")
 		}
 	}()
@@ -265,11 +281,11 @@ func (l *live) finish(glasses *linktest.Client, task string, begun time.Time, ch
 			return d
 		}
 		l.Logf("it asks: %s %q %q, risky %v, choices %+v", d.Request.Kind, d.Request.Title, d.Request.Detail, d.Request.Risky, d.Request.Choices)
-		if choice == "" {
+		if !asks && (d.Request.Kind != proto.RequestCommand || d.Request.Risky) {
 			l.Fatal("a question where none was expected")
 		}
 		answered = d.Request.ID
-		glasses.Must("tasks.answer", proto.TaskAnswer{RequestID: answered, Choice: choice}, nil)
+		glasses.Must("tasks.answer", proto.TaskAnswer{RequestID: answered, Choice: allowing(d.Request)}, nil)
 	}
 }
 
@@ -284,7 +300,7 @@ func TestLiveRestartInTheMiddleOfATask(t *testing.T) {
 			glasses.Must("tasks.start", proto.TaskStart{Agent: id, ProjectID: known.Projects[0].ID,
 				Text: "Запомни слово «пеликан». Потом выполни в терминале команду: python3 -c 'import time; time.sleep(43)'"}, &task)
 			glasses.Watch("task:" + task.TaskID)
-			linktest.Topic(glasses, "task:"+task.TaskID, time.Minute, func(d proto.TaskDetail) bool { return strings.Contains(d.Activity, "sleep(43)") })
+			l.running(glasses, task.TaskID, "sleep(43)")
 			begun := time.Now()
 			l.stop()
 			t.Logf("stopped in %v", time.Since(begun).Round(10*time.Millisecond))
@@ -297,7 +313,7 @@ func TestLiveRestartInTheMiddleOfATask(t *testing.T) {
 			begun = time.Now()
 			glasses.Must("tasks.follow", proto.TaskFollow{TaskID: task.TaskID,
 				Text: "Команду больше не запускай. Какое слово я просил запомнить? Запиши его в файл word.txt"}, nil)
-			done := l.finish(glasses, task.TaskID, begun, "")
+			done := l.finish(glasses, task.TaskID, begun, false)
 			t.Logf("after the restart: %q", done.Result)
 			if text, err := os.ReadFile(filepath.Join(dir, "word.txt")); err != nil || !strings.Contains(strings.ToLower(string(text)), "пеликан") {
 				t.Errorf("word.txt: %v, %q", err, text)
@@ -341,7 +357,7 @@ func TestLiveChat(t *testing.T) {
 			}
 			ask("Сколько будет семь на восемь?")
 			ask("А если прибавить один?")
-			ask("Пусть Клод в проекте маяк покрасит дверь в зелёный: в notes.txt замени blue на green")
+			ask("Пусть Клод в проекте маяк покрасит дверь в зелёный: в файле notes замени blue на green")
 			plan := linktest.Event[proto.PlanOffer](glasses, "plan", 10*time.Second).Plan
 			t.Logf("offered: %+v", plan)
 			if !strings.HasPrefix(plan.Title, "Claude → lighthouse") {

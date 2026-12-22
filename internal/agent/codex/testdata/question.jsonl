@@ -13,6 +13,8 @@
 {"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Which colour?\n- red\n- blue", "delivery": "async", "questions": [{"title": "Which colour?", "options": ["red", "blue"]}]}}, "emittedAtMs": 1}}
 {"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Which colour?\n- red\n- blue", "delivery": "async", "questions": [{"title": "Which colour?", "options": ["red", "blue"]}]}}, "emittedAtMs": 1}}
 {"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1", "status": "completed", "error": null}}, "emittedAtMs": 1}}
+{"in": {"id": "$c9r", "method": "turn/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "input": [{"type": "text", "text": "Which colour? blue"}], "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"out": {"id": "$c9r", "error": {"code": -32600, "message": "not now"}}}
 {"in": {"id": "$c9", "method": "turn/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "input": [{"type": "text", "text": "Which colour? blue"}], "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
 {"out": {"id": "$c9", "result": {"turn": {"id": "t2", "status": "inProgress"}}}}
 {"out": {"method": "thread/status/changed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "status": {"type": "active"}}, "emittedAtMs": 1}}
@@ -37,3 +39,11 @@
 {"out": {"method": "turn/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t5", "status": "inProgress"}}, "emittedAtMs": 1}}
 {"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Fine."}}, "emittedAtMs": 1}}
 {"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t5", "status": "completed", "error": null}}, "emittedAtMs": 1}}
+{"in": {"id": "$c13", "method": "turn/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "input": [{"type": "text", "text": "Ask and go on"}], "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"out": {"id": "$c13", "result": {"turn": {"id": "t6", "status": "inProgress"}}}}
+{"out": {"method": "turn/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t6", "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Which colour?", "delivery": "async", "questions": [{"title": "Which colour?", "options": ["red", "blue"]}]}}, "emittedAtMs": 1}}
+{"in": {"id": "$c14", "method": "turn/steer", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "expectedTurnId": "t6", "input": [{"type": "text", "text": "Any colour"}]}}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Green."}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t6", "status": "completed", "error": null}}, "emittedAtMs": 1}}
+{"out": {"id": "$c14", "result": {"turnId": "t6"}}}

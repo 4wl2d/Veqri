@@ -33,7 +33,7 @@ func (c control) write(path string) error {
 		return err
 	}
 	// A command may read the file at this moment.
-	if err := securefs.WritePrivateFile(path+".new", text); err != nil {
+	if err := securefs.Write(path+".new", text); err != nil {
 		return err
 	}
 	return os.Rename(path+".new", path)
@@ -41,7 +41,7 @@ func (c control) write(path string) error {
 
 func readControl(c config.Config) (control, error) {
 	var found control
-	text, err := securefs.ReadPrivateFile(controlFile(c))
+	text, err := os.ReadFile(controlFile(c))
 	if err != nil {
 		return found, err
 	}

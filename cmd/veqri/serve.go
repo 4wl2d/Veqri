@@ -16,7 +16,6 @@ import (
 	"github.com/veqri/veqri/internal/agent/claude"
 	"github.com/veqri/veqri/internal/agent/codex"
 	"github.com/veqri/veqri/internal/assistant"
-	"github.com/veqri/veqri/internal/buildinfo"
 	"github.com/veqri/veqri/internal/console"
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/even"
@@ -47,19 +46,11 @@ const (
 	requestsWithin = 2 * time.Second
 )
 
-func version() string {
-	info, err := buildinfo.Current()
-	if err != nil {
-		return buildinfo.Unknown
-	}
-	return info.Version
-}
-
 func serveCommand(ctx context.Context, e env, args []string) error {
 	if err := none(e, "serve", args); err != nil {
 		return err
 	}
-	if err := securefs.EnsurePrivateDir(e.config.Home); err != nil {
+	if err := securefs.Dir(e.config.Home); err != nil {
 		return err
 	}
 	release, err := lock(e)
@@ -134,7 +125,7 @@ func serve(ctx context.Context, e env, log *slog.Logger, with outside) error {
 		return err
 	}
 	bus.OnHello(prefs.Hello)
-	plans := plan.New(bus, prefs)
+	plans := plan.New(db, bus, prefs)
 
 	network := tailnet.New(tailnet.Options{Dir: c.Tailnet(), Hostname: c.Hostname, Log: log})
 
@@ -151,12 +142,13 @@ func serve(ctx context.Context, e env, log *slog.Logger, with outside) error {
 			now := time.Now()
 			return days.Events(ctx, now, now.AddDate(0, 0, 1))
 		}, log)
-	days = calendar.New(calendar.Options{Store: db, Bus: bus, Settings: prefs, Plans: plans, Alerts: glasses, Connector: with.connector, Log: log})
+	companion := phone.New(bus, prefs, log)
+	days = calendar.New(calendar.Options{Store: db, Bus: bus, Settings: prefs, Plans: plans, Alerts: glasses, Log: log,
+		Connector: with.connector, Shared: func() bool { return companion.Allows("calendar") }})
 	work := tasks.New(tasks.Options{Store: db, Bus: bus, Settings: prefs, Agents: with.agents, Alerts: glasses, Log: log})
 	chat := assistant.New(assistant.Options{Store: db, Bus: bus, Settings: prefs, Agents: with.agents, Plans: plans, Log: log,
 		Tools: func() []core.Tool { return all.Tools() }, MCPURL: address + "/mcp",
 		Heard: func() string { return hearing.ChatContext() }})
-	companion := phone.New(bus, prefs, log)
 	written := notes.New(db, bus, prefs)
 	due := reminders.New(db, bus, prefs, glasses)
 	hearing = listen.New(listen.Options{Store: db, Bus: bus, Settings: prefs, Recognizer: with.speech, Quick: chat, Plans: plans,
@@ -173,11 +165,11 @@ func serve(ctx context.Context, e env, log *slog.Logger, with outside) error {
 		return address
 	}
 	local := control{URL: address, Token: rand.Text(), Lang: prefs.Get().Lang}
-	page := console.New(console.Options{Version: version(), Token: local.Token, Store: db, Settings: prefs, Log: log,
+	page := console.New(console.Options{Token: local.Token, Store: db, Settings: prefs, Log: log,
 		Projects: work.Projects(), Tasks: work, TaskLog: work.Log, Devices: paired{devices, bus, prefs}, Network: network, Origin: origin,
 		Parts: parts{prefs, bus, devices, work, days, with.speech, network}.list,
-		Notes: written.Markdown, WidgetKey: glasses.Key})
-	handler := httpd.New(httpd.Options{Hub: bus, Registry: devices, Origin: origin, Version: version(), Log: log,
+		Notes: written.Markdown, WidgetKey: glasses.Key, ForgetWidgetKey: glasses.Forget})
+	handler := httpd.New(httpd.Options{Hub: bus, Registry: devices, Origin: origin, Log: log,
 		Console: page, MCP: chat.MCP(), Widget: glasses.Widget(), Notify: glasses.Notify()})
 
 	if err := local.write(controlFile(c)); err != nil {
@@ -206,8 +198,8 @@ func serve(ctx context.Context, e env, log *slog.Logger, with outside) error {
 	running.Go(func() { _ = all.Run(ctx) })
 	running.Go(func() { _ = with.speech.Run(ctx) })
 	running.Go(func() { _ = network.Run(ctx, handler) })
-	log.Info("VEQRI is running", "version", version(), "address", address)
-	e.say("VEQRI %s работает. Консоль: veqri console. Остановить: Ctrl-C", "VEQRI %s is running. Console: veqri console. Stop: Ctrl-C", version())
+	log.Info("VEQRI is running", "version", core.Version, "address", address)
+	e.say("VEQRI %s работает. Консоль: veqri console. Остановить: Ctrl-C", "VEQRI %s is running. Console: veqri console. Stop: Ctrl-C", core.Version)
 
 	select {
 	case <-ctx.Done():

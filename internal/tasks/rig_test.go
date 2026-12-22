@@ -91,6 +91,29 @@ func (a *alerts) recalled() int {
 	return a.recalls
 }
 
+// deaf is an agent that does not take answers while err is set.
+type deaf struct {
+	*agenttest.Provider
+	err error
+}
+
+func (d *deaf) Open(ctx context.Context, o agent.Options) (agent.Session, error) {
+	session, err := d.Provider.Open(ctx, o)
+	return deafSession{session, d}, err
+}
+
+type deafSession struct {
+	agent.Session
+	agent *deaf
+}
+
+func (s deafSession) Answer(ctx context.Context, id, choice string, answers []proto.QuestionAnswer) error {
+	if s.agent.err != nil {
+		return s.agent.err
+	}
+	return s.Session.Answer(ctx, id, choice, answers)
+}
+
 // rig is the service with fake agents and two projects, lamp and orbit.
 type rig struct {
 	*Service

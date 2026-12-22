@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/veqri/veqri/internal/agent"
+	"github.com/veqri/veqri/internal/agent/agenttest"
 	"github.com/veqri/veqri/internal/config"
+	"github.com/veqri/veqri/internal/console"
 	"github.com/veqri/veqri/internal/proto"
-	"github.com/veqri/veqri/internal/securefs"
 )
 
 // home makes an empty home folder whose core finds no agents on this computer
@@ -135,9 +138,35 @@ func TestNewLogAtEveryStart(t *testing.T) {
 		t.Fatalf("%d files, %v", len(files), err)
 	}
 	for name, says := range map[string]string{"veqri.log": "n=7", "veqri.log.1": "n=6", "veqri.log.5": "n=2"} {
-		text, err := securefs.ReadPrivateFile(filepath.Join(c.Logs(), name))
+		text, err := os.ReadFile(filepath.Join(c.Logs(), name))
 		if err != nil || !strings.Contains(string(text), says) {
 			t.Errorf("%s: %q, %v", name, text, err)
+		}
+	}
+}
+
+func TestOtherUsersCannotReadTheLinkOfTheConsole(t *testing.T) {
+	const link = "http://127.0.0.1:7420/#open=LIGHTHOUSE"
+	cmd := browser(t.Context(), link)
+	if args := strings.Join(cmd.Args, " "); strings.Contains(args, "LIGHTHOUSE") {
+		t.Errorf("anybody can see %q", args)
+	}
+	if script, err := io.ReadAll(cmd.Stdin); err != nil || !strings.Contains(string(script), `"`+link+`"`) {
+		t.Errorf("the browser gets %q, %v", script, err)
+	}
+}
+
+func TestDoctorSaysWhatKeepsAnAgentFromWorking(t *testing.T) {
+	codex := agenttest.New(proto.Codex)
+	for says, err := range map[string]error{
+		"Ready":                        nil,
+		"codex login":                  agent.ErrNotSignedIn,
+		"/home/anna/.codex/rules/mine": &agent.RulesError{File: "/home/anna/.codex/rules/mine"},
+	} {
+		codex.FailCheck(err)
+		part := agentPart(t.Context(), env{lang: proto.English}, codex, "codex login")
+		if !strings.Contains(part.Text, says) || (part.State == console.Works) != (err == nil) {
+			t.Errorf("%v: %+v", err, part)
 		}
 	}
 }

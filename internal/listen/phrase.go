@@ -34,8 +34,8 @@ const (
 	whoUnknown = "unknown"
 )
 
-// phrase is what somebody said between two pauses.
-type phrase struct {
+// utterance is what somebody said between two pauses.
+type utterance struct {
 	id     string
 	pcm    []int16
 	quiet  int // windows since the last voiced one
@@ -47,7 +47,7 @@ type phrase struct {
 // who decides whose phrase it is. The glasses recognise other people nearly
 // always but the wearer only in 20-70% of the frames, so a few frames of the
 // wearer are enough.
-func (p *phrase) who() string {
+func (p *utterance) who() string {
 	switch {
 	case p.self+p.other == 0:
 		return whoUnknown
@@ -58,7 +58,7 @@ func (p *phrase) who() string {
 	}
 }
 
-func (p *phrase) windows() int { return len(p.pcm) / window }
+func (p *utterance) windows() int { return len(p.pcm) / window }
 
 // splitter cuts sound into phrases by its loudness.
 type splitter struct {
@@ -66,11 +66,11 @@ type splitter struct {
 	before     []int16 // the last moments before a phrase
 	loud       int     // windows in a row that could be a phrase
 	background background
-	phrase     *phrase // being spoken, or nil
+	phrase     *utterance // being spoken, or nil
 }
 
 // feed adds sound and returns the phrases that it ended.
-func (s *splitter) feed(pcm []int16, speaker byte) (ended []*phrase) {
+func (s *splitter) feed(pcm []int16, speaker byte) (ended []*utterance) {
 	s.rest = append(s.rest, pcm...)
 	for len(s.rest) >= window {
 		if p := s.window(s.rest[:window], speaker); p != nil {
@@ -81,7 +81,7 @@ func (s *splitter) feed(pcm []int16, speaker byte) (ended []*phrase) {
 	return ended
 }
 
-func (s *splitter) window(pcm []int16, speaker byte) *phrase {
+func (s *splitter) window(pcm []int16, speaker byte) *utterance {
 	level := loudness(pcm)
 	above := level - s.background.add(level)
 	if s.phrase == nil {
@@ -94,7 +94,7 @@ func (s *splitter) window(pcm []int16, speaker byte) *phrase {
 		if s.loud++; s.loud < startsAfter {
 			return nil
 		}
-		s.phrase = &phrase{id: ids.New(), pcm: slices.Clone(s.before)}
+		s.phrase = &utterance{id: ids.New(), pcm: slices.Clone(s.before)}
 		s.before, s.loud = nil, 0
 		s.phrase.voice(speaker)
 		return nil
@@ -113,7 +113,7 @@ func (s *splitter) window(pcm []int16, speaker byte) *phrase {
 	return nil
 }
 
-func (p *phrase) voice(speaker byte) {
+func (p *utterance) voice(speaker byte) {
 	p.voiced++
 	switch speaker {
 	case speakerSelf:
@@ -125,7 +125,7 @@ func (p *phrase) voice(speaker byte) {
 
 // end closes the phrase that is being spoken and returns it, or nil when there
 // is none worth recognising.
-func (s *splitter) end() *phrase {
+func (s *splitter) end() *utterance {
 	p := s.phrase
 	s.phrase = nil
 	if p == nil || p.voiced < minVoiced {

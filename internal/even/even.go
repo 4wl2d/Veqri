@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/ids"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/store"
 )
@@ -38,9 +38,7 @@ const (
 
 	// A pop-up that could not be shown for this long says something old.
 	alertLife     = 30 * time.Minute
-	maxRecipients = 4 // a new phone or a reinstalled app gets a new id
-	maxFailures   = 10
-	failureWindow = time.Minute
+	maxRecipients = 4   // a new phone or a reinstalled app gets a new id
 	maxField      = 512 // bytes of one text on the widget
 )
 
@@ -51,14 +49,7 @@ type Even struct {
 	agenda   func(context.Context) ([]proto.Event, error)
 	log      *slog.Logger
 
-	mu       sync.Mutex // guards the two kv values and failures
-	failures map[string]failure
-}
-
-// failure counts wrong keys from one address.
-type failure struct {
-	count int
-	since time.Time
+	mu sync.Mutex // guards the two kv values
 }
 
 type recipient struct {
@@ -68,7 +59,7 @@ type recipient struct {
 
 func New(st *store.Store, settings core.Settings, now func(context.Context) proto.Now,
 	agenda func(context.Context) ([]proto.Event, error), log *slog.Logger) *Even {
-	return &Even{store: st, settings: settings, now: now, agenda: agenda, log: log, failures: map[string]failure{}}
+	return &Even{store: st, settings: settings, now: now, agenda: agenda, log: log}
 }
 
 // Key is the widget's key. It opens the widget and the pop-ups and nothing else.
@@ -92,6 +83,18 @@ func (e *Even) key(ctx context.Context) (string, error) {
 	return key, nil
 }
 
+// Forget ends the access of everybody who has the key. A phone comes to the
+// widget with nothing else, so one that is disconnected cannot be told from the
+// others: they need the new key too.
+func (e *Even) Forget(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, err := e.store.DB().ExecContext(ctx, "DELETE FROM kv WHERE key IN (?, ?)", keyKey, recipientsKey); err != nil {
+		return fmt.Errorf("forget the widget key: %w", err)
+	}
+	return nil
+}
+
 // Raise queues a pop-up in place of a waiting one with the same topic. An empty
 // title and body only take the waiting one back.
 func (e *Even) Raise(ctx context.Context, topic, title, body string) error {
@@ -109,7 +112,7 @@ func (e *Even) Raise(ctx context.Context, topic, title, body string) error {
 			return nil
 		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO alerts(id, topic, title, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-			ids.New(), topic, cut(title, 100), cut(body, 1000), store.Millis(now), store.Millis(now.Add(alertLife)))
+			ids.New(), topic, phrase.Cut(title, 100), phrase.Cut(body, 1000), store.Millis(now), store.Millis(now.Add(alertLife)))
 		if err != nil {
 			return fmt.Errorf("add an alert: %w", err)
 		}
@@ -202,12 +205,6 @@ func (e *Even) handler(answer func(ctx context.Context, r *http.Request, body []
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)
 			return
 		}
-		peer, _, _ := net.SplitHostPort(r.RemoteAddr)
-		if wait := e.blocked(peer); wait > 0 {
-			w.Header().Set("Retry-After", fmt.Sprintf("%.0f", wait.Seconds()+1))
-			http.Error(w, "too many wrong keys", http.StatusTooManyRequests)
-			return
-		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 		if err != nil {
 			http.Error(w, "the body cannot be read", http.StatusBadRequest)
@@ -216,7 +213,6 @@ func (e *Even) handler(answer func(ctx context.Context, r *http.Request, body []
 		out, err := answer(r.Context(), r, body)
 		switch {
 		case errors.Is(err, errKey):
-			e.failed(peer)
 			http.Error(w, errKey.Error(), http.StatusUnauthorized)
 		case errors.Is(err, errBody):
 			http.Error(w, errBody.Error(), http.StatusBadRequest)
@@ -230,32 +226,6 @@ func (e *Even) handler(answer func(ctx context.Context, r *http.Request, body []
 			}
 		}
 	})
-}
-
-// blocked tells how long an address with too many wrong keys has to wait.
-func (e *Even) blocked(peer string) time.Duration {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if f := e.failures[peer]; f.count >= maxFailures {
-		return failureWindow - time.Since(f.since)
-	}
-	return 0
-}
-
-func (e *Even) failed(peer string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for known, f := range e.failures {
-		if time.Since(f.since) >= failureWindow {
-			delete(e.failures, known)
-		}
-	}
-	f, ok := e.failures[peer]
-	if !ok {
-		f.since = time.Now()
-	}
-	f.count++
-	e.failures[peer] = f
 }
 
 // admit checks the key and remembers who came with it.
@@ -320,12 +290,15 @@ func (e *Even) board(ctx context.Context) board {
 	lang, zone := e.settings.Get().Lang, e.settings.Zone()
 	at := time.Now().In(zone)
 	now := e.now(ctx)
-	out := board{
-		Next:    core.Text(lang, "На сегодня всё", "Nothing more today"),
-		Updated: core.Text(lang, "в ", "at ") + at.Format("15:04"),
+	out := board{Updated: core.Text(lang, "в ", "at ") + at.Format("15:04")}
+	events, err := e.agenda(ctx)
+	if err != nil { // no calendar is not a free day
+		e.log.Debug("the widget has no agenda", "error", err)
+	} else {
+		out.Next = core.Text(lang, "На сегодня всё", "Nothing more today")
 	}
 	if now.Next != nil {
-		out.Next = cut(line(lang, at, *now.Next), 46) // two lines, one more is for the next text
+		out.Next = phrase.Cut(line(lang, at, *now.Next), 46) // two lines, one more is for the next text
 		if now.Next.LeaveAt != nil && now.Next.LeaveAt.After(at) {
 			out.Next += "\n" + core.Text(lang, "выйти в ", "leave at ") + now.Next.LeaveAt.In(zone).Format("15:04")
 		} else if now.Next.Place != "" {
@@ -334,7 +307,7 @@ func (e *Even) board(ctx context.Context) board {
 	}
 	var waiting []string
 	for _, a := range now.Attention[:min(len(now.Attention), 2)] {
-		waiting = append(waiting, "◆ "+cut(a.Text, 40))
+		waiting = append(waiting, "◆ "+phrase.Cut(a.Text, 40))
 	}
 	out.Waiting = strings.Join(waiting, "\n")
 	if w := now.Weather; w != nil {
@@ -342,10 +315,6 @@ func (e *Even) board(ctx context.Context) board {
 		if w.Later != "" {
 			out.Weather += "\n" + w.Later // the small view shows only the first line
 		}
-	}
-	events, err := e.agenda(ctx)
-	if err != nil {
-		e.log.Info("the widget has no agenda", "error", err)
 	}
 	out.Later = later(lang, at, now.Next, events)
 	for _, field := range []*string{&out.Next, &out.Waiting, &out.Weather, &out.Later} {
@@ -363,7 +332,7 @@ func later(lang proto.Lang, at time.Time, next *proto.Event, events []proto.Even
 	slices.SortStableFunc(events, func(a, b proto.Event) int { return a.Start.Compare(b.Start) })
 	var lines []string
 	for _, event := range events[:min(len(events), 4)] {
-		lines = append(lines, cut(line(lang, at, event), 46))
+		lines = append(lines, phrase.Cut(line(lang, at, event), 46))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -390,14 +359,6 @@ func line(lang proto.Lang, at time.Time, event proto.Event) string {
 	default:
 		return day + start.Format("15:04") + " " + title
 	}
-}
-
-func cut(text string, limit int) string {
-	runes := []rune(text)
-	if len(runes) <= limit {
-		return text
-	}
-	return strings.TrimSpace(string(runes[:limit-1])) + "…"
 }
 
 // fit keeps a text within the bytes the Even App takes for one container.

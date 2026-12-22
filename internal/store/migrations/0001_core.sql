@@ -26,6 +26,13 @@ CREATE TABLE receipts (
 ) WITHOUT ROWID;
 CREATE INDEX receipts_age ON receipts(created_at);
 
+-- Plans that were started. Plans live in memory: after a restart only this tells
+-- one that may have been carried out from one that nobody confirmed.
+CREATE TABLE started_plans (
+  id TEXT PRIMARY KEY,
+  started_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,

@@ -179,7 +179,7 @@ func (p *Phone) Home(_ context.Context, now *proto.Now) {
 // the phone for a new one and waits a few seconds, or until ctx ends.
 func (p *Phone) Location(ctx context.Context, maxAge time.Duration) (proto.Location, bool) {
 	place, moved, ok := p.recent(maxAge)
-	if ok || !p.online() || !p.allows("location") {
+	if ok || !p.online() || !p.Allows("location") {
 		return place, ok
 	}
 	p.ask(+1)
@@ -200,8 +200,8 @@ func (p *Phone) Location(ctx context.Context, maxAge time.Duration) (proto.Locat
 	}
 }
 
-// allows is false only when the companion says that the owner has not allowed it.
-func (p *Phone) allows(what string) bool {
+// Allows is false only when the companion says that the owner has not allowed it.
+func (p *Phone) Allows(what string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.state == nil {

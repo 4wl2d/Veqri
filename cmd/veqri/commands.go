@@ -13,6 +13,7 @@ import (
 
 	"github.com/veqri/veqri/internal/config"
 	"github.com/veqri/veqri/internal/console"
+	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/speech/whisper"
 )
@@ -21,7 +22,7 @@ func versionCommand(_ context.Context, e env, args []string) error {
 	if err := none(e, "version", args); err != nil {
 		return err
 	}
-	fmt.Fprintln(e.out, "veqri", version())
+	fmt.Fprintln(e.out, "veqri", core.Version)
 	return nil
 }
 
@@ -83,14 +84,20 @@ func consoleCommand(ctx context.Context, e env, args []string) error {
 	if err := ask(ctx, e, "POST", "open", nil, &opened); err != nil {
 		return err
 	}
-	if runtime.GOOS == "darwin" {
-		if err := exec.CommandContext(ctx, "/usr/bin/open", opened.URL).Run(); err == nil {
-			return nil
-		}
+	if runtime.GOOS == "darwin" && browser(ctx, opened.URL).Run() == nil {
+		return nil
 	}
 	e.say("Откройте в браузере, ссылка работает один раз и две минуты:", "Open this in a browser; the link works once, for two minutes:")
 	fmt.Fprintln(e.out, opened.URL)
 	return nil
+}
+
+// browser opens a link that lets the first one in who has it. Every user of the
+// computer can read the arguments of a program, so the link is not among them.
+func browser(ctx context.Context, link string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "/usr/bin/osascript")
+	cmd.Stdin = strings.NewReader(`open location "` + link + `"`)
+	return cmd
 }
 
 func pairCommand(ctx context.Context, e env, args []string) error {
@@ -113,11 +120,17 @@ func pairCommand(ctx context.Context, e env, args []string) error {
 
 // widgetCommand prints the key alone, so that a build script can read it.
 func widgetCommand(ctx context.Context, e env, args []string) error {
-	if err := none(e, "widget", args); err != nil {
+	flags := flag.NewFlagSet("widget", flag.ContinueOnError)
+	renew := flags.Bool("new", false, e.text("новый ключ; прежний больше ничего не откроет", "a new key; the old one opens nothing any more"))
+	if _, err := parse(e, flags, args, 0); err != nil {
 		return err
 	}
+	method := "GET"
+	if *renew {
+		method = "POST"
+	}
 	var widget console.Widget
-	if err := ask(ctx, e, "GET", "widget", nil, &widget); err != nil {
+	if err := ask(ctx, e, method, "widget", nil, &widget); err != nil {
 		return err
 	}
 	fmt.Fprintln(e.out, widget.Key)
@@ -366,16 +379,7 @@ func modelCommand(ctx context.Context, e env, args []string) error {
 	if err := none(e, "model "+word, args); err != nil {
 		return err
 	}
-	shown := time.Time{}
-	model, err := whisper.Install(ctx, e.config.Models(), func(done, total int64) {
-		if total > 0 && (time.Since(shown) > time.Second || done == total) {
-			shown = time.Now()
-			fmt.Fprintf(e.out, "\r%d / %d MB", done/1e6, total/1e6)
-		}
-	})
-	if !shown.IsZero() {
-		fmt.Fprintln(e.out)
-	}
+	model, err := whisper.Install(ctx, e.config.Models())
 	if err != nil {
 		return err
 	}

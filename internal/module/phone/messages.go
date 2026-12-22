@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/veqri/veqri/internal/core"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 )
 
@@ -56,7 +56,7 @@ func (t thread) replyTo() (proto.PhoneNotification, bool) {
 func group(items []proto.PhoneNotification) []thread {
 	byKey := map[string]proto.PhoneNotification{}
 	for _, n := range items[:min(len(items), maxNotifications)] {
-		n.Title, n.Text = strings.TrimSpace(n.Title), cut(strings.TrimSpace(n.Text), maxText)
+		n.Title, n.Text = strings.TrimSpace(n.Title), phrase.Cut(strings.TrimSpace(n.Text), maxText)
 		if n.Key != "" && !noise(n) {
 			byKey[n.Key] = n
 		}
@@ -65,7 +65,11 @@ func group(items []proto.PhoneNotification) []thread {
 	for _, n := range byKey {
 		// Android's keys hold names and numbers; a screen path should not. A group
 		// keeps its thread whoever writes there last.
-		sum := sha256.Sum256([]byte(n.Package + "\x00" + cmp.Or(n.Title, n.Person)))
+		name := n.Package + "\x00" + cmp.Or(n.Title, n.Person)
+		if n.CanReply {
+			name += "\x00" + n.Key // two people of one name are two chats, and an answer reaches only one
+		}
+		sum := sha256.Sum256([]byte(name))
 		id := hex.EncodeToString(sum[:6])
 		if threads[id] == nil {
 			threads[id] = &thread{id: id, app: cmp.Or(n.App, n.Package)}
@@ -172,7 +176,7 @@ func (m *Messages) list() proto.View {
 		Path: "messages", Title: text("Сообщения", "Messages"),
 		Empty: text("Новых сообщений нет", "No new messages"),
 	}
-	if !m.phone.allows("notifications") {
+	if !m.phone.Allows("notifications") {
 		view.Empty = text("Разрешите доступ к уведомлениям в приложении на телефоне", "Allow access to notifications in the app on the phone")
 	}
 	if !m.phone.online() {
@@ -339,12 +343,7 @@ var replyWords = regexp.MustCompile(`(?i)^(?:(?:ответь|ответить|н
 
 // dictated removes the order to reply, which is not part of the message.
 func dictated(spoken string) string {
-	text := strings.TrimSpace(replyWords.ReplaceAllString(strings.TrimSpace(spoken), ""))
-	first, size := utf8.DecodeRuneInString(text)
-	if size == 0 {
-		return text
-	}
-	return string(unicode.ToUpper(first)) + text[size:]
+	return phrase.Capital(strings.TrimSpace(replyWords.ReplaceAllString(strings.TrimSpace(spoken), "")))
 }
 
 // draft prepares a reply. The person, the app and the whole text are on the
@@ -430,7 +429,7 @@ func (m *Messages) listTool(context.Context, json.RawMessage) (core.ToolResult, 
 		_, canReply := t.replyTo()
 		one := message{ID: t.id, App: t.app, From: t.from, At: t.items[0].At.In(zone).Format(time.RFC3339), CanReply: canReply}
 		for _, n := range t.items[:min(len(t.items), 5)] {
-			one.Texts = append(one.Texts, cut(n.Text, 600))
+			one.Texts = append(one.Texts, phrase.Cut(n.Text, 600))
 		}
 		messages = append(messages, one)
 	}
@@ -470,12 +469,4 @@ func (p *Phone) when(at time.Time) string {
 }
 
 // line puts a text into one short row.
-func line(text string) string { return cut(strings.Join(strings.Fields(text), " "), 120) }
-
-func cut(text string, limit int) string {
-	runes := []rune(text)
-	if len(runes) <= limit {
-		return text
-	}
-	return strings.TrimSpace(string(runes[:limit-1])) + "…"
-}
+func line(text string) string { return phrase.Cut(strings.Join(strings.Fields(text), " "), 120) }

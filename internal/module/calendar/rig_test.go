@@ -149,6 +149,7 @@ type rig struct {
 	settings *moduletest.Settings
 	plans    *moduletest.Plans
 	alerts   *moduletest.Alerts
+	shared   bool // the phone's calendar
 }
 
 // bubble runs fn on Tuesday 4 January 2000 at 12:00 in Moscow.
@@ -172,7 +173,7 @@ func bubble(t *testing.T, fn func(t *testing.T, r *rig)) {
 func (r *rig) restart() {
 	r.bus = &moduletest.Bus{}
 	r.Module = New(Options{Store: r.db, Bus: r.bus, Settings: r.settings, Plans: r.plans, Alerts: r.alerts,
-		Connector: r.google, Log: slog.New(slog.DiscardHandler)})
+		Connector: r.google, Shared: func() bool { return r.shared }, Log: slog.New(slog.DiscardHandler)})
 }
 
 // start runs the module until the returned function is called.

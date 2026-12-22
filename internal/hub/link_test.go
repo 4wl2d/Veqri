@@ -2,11 +2,11 @@ package hub
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -39,7 +39,7 @@ func TestHelloComesBeforeTopics(t *testing.T) {
 			if err := json.Unmarshal(answer.Body, &welcome); err != nil || answer.Re != "1" || !answer.OK {
 				t.Fatalf("%s: first frame %+v, err %v", name, answer, err)
 			}
-			if welcome.Protocol != 2 || welcome.Instance == "" || !strings.HasPrefix(welcome.Server, "veqri/") || !welcome.Now.Equal(time.Now()) {
+			if welcome.Protocol != 2 || welcome.Instance == "" || welcome.Server != "veqri/"+core.Version || !welcome.Now.Equal(time.Now()) {
 				t.Errorf("%s: welcome %+v", name, welcome)
 			}
 			if push := p.next(); push.Topic != "now" || push.Rev == 0 || string(push.Body) != `{"n":1}` {
@@ -187,23 +187,21 @@ func TestRevokedDeviceStopsAtOnce(t *testing.T) {
 	})
 }
 
-func TestWrongTokensLockTheirAddress(t *testing.T) {
+// Any web page can bring wrong tokens from this computer, where the console
+// comes from as well. A token cannot be guessed, so nothing has to be locked.
+func TestWrongTokensDoNotLockOutARightOne(t *testing.T) {
 	bubble(t, func(t *testing.T, r *rig) {
-		for range wrongTries {
-			if got := r.open(dialing{token: "invented", address: "192.0.2.7:9"}).goodbye(); got != 4401 {
+		for range 100 {
+			if got := r.open(dialing{token: "invented", address: "127.0.0.1:9"}).goodbye(); got != 4401 {
 				t.Fatalf("closed with %d", got)
 			}
 		}
-		glasses := r.pair(proto.RoleGlasses)
-		if _, response, err := r.dial(dialing{token: glasses.Token, address: "192.0.2.7:9"}); err == nil || response.StatusCode != http.StatusTooManyRequests {
-			t.Errorf("locked address: %v", err)
+		token, err := r.registry.ConsoleToken(t.Context())
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, _, err := r.dial(dialing{token: glasses.Token, address: "192.0.2.8:9"}); err != nil {
-			t.Errorf("another address: %v", err)
-		}
-		time.Sleep(time.Minute)
-		if _, _, err := r.dial(dialing{token: glasses.Token, address: "192.0.2.7:9"}); err != nil {
-			t.Errorf("after a minute: %v", err)
+		if f := r.open(dialing{token: token, address: "127.0.0.1:9"}).ask("hello", hello(proto.RoleConsole)); !f.OK {
+			t.Errorf("console: %+v", f)
 		}
 	})
 }
@@ -250,7 +248,8 @@ func TestLinkLivesOnPingsAndDiesInSilence(t *testing.T) {
 }
 
 func sound(stream uint16, seq uint32) []byte {
-	return proto.EncodeAudio(proto.AudioFrame{Speaker: 1, Stream: stream, Seq: seq, PCM: []byte{1, 2}})
+	frame := binary.LittleEndian.AppendUint16([]byte{1, 1}, stream)
+	return append(binary.LittleEndian.AppendUint32(frame, seq), 1, 2)
 }
 
 func TestSoundArrivesBeforeTheRequestThatFollowsIt(t *testing.T) {

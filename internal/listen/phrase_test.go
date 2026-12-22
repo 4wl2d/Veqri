@@ -36,9 +36,9 @@ func join(parts ...[]int16) []int16 {
 	return all
 }
 
-func split(pcm []int16, hint byte) []*phrase {
+func split(pcm []int16, hint byte) []*utterance {
 	var s splitter
-	var found []*phrase
+	var found []*utterance
 	for len(pcm) > 0 {
 		n := min(len(pcm), 700) // frames do not match the windows
 		found = append(found, s.feed(pcm[:n], hint)...)
@@ -50,7 +50,7 @@ func split(pcm []int16, hint byte) []*phrase {
 	return found
 }
 
-func seconds(p *phrase) float64 { return float64(len(p.pcm)) / rate }
+func seconds(p *utterance) float64 { return float64(len(p.pcm)) / rate }
 
 func TestPhrasesEndWithAPause(t *testing.T) {
 	for name, noise := range map[string]float64{"quiet room": 15, "office": 120, "street": 600} {

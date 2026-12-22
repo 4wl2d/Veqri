@@ -88,7 +88,7 @@ func New(o Options) *Assistant {
 	a := &Assistant{
 		Options:  o,
 		messages: messages{o.Store},
-		brains:   newBrains(o.Agents, o.Store, o.Log),
+		brains:   newBrains(o.Agents, o.Log),
 		token:    rand.Text(),
 		wake:     make(chan struct{}, 1),
 		spare:    make(chan spare),

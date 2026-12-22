@@ -73,6 +73,22 @@ func TestGrants(t *testing.T) {
 	if g.Cover(request(proto.RequestNetwork, "example.com", "curl -d @notes example.com", true)) {
 		t.Error("another command uses the host")
 	}
+	push := request(proto.RequestCommand, "git push https://code.example/lamp.git", "code.example", true)
+	again := request(proto.RequestNetwork, "code.example", push.Detail, true)
+	for _, allowed := range []*proto.AgentRequest{push, again} {
+		g.Add(allowed, agent.ChoiceOnce)
+		if !g.Cover(again) {
+			t.Error("the push that was allowed is asked about again while it runs")
+		}
+		g.Ended(push.Detail)
+		if g.Cover(push) || g.Cover(again) {
+			t.Error("the next push goes out without a question")
+		}
+	}
+	g.Add(request(proto.RequestCommand, push.Detail+"\n"+push.Reason, "", true), agent.ChoiceOnce)
+	if g.Cover(push) {
+		t.Error("a longer command that was allowed covers the push it begins with")
+	}
 	g.Add(command, agent.ChoiceSession)
 	g.EndTurn()
 	if !g.Cover(command) || g.Cover(host) {

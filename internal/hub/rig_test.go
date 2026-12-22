@@ -72,7 +72,7 @@ func (r *rig) pair(role proto.Role) device {
 	if err != nil {
 		r.Fatal(err)
 	}
-	paired, err := r.registry.Pair(r.Context(), proto.Pair{Code: code, Name: string(role), Role: role})
+	paired, err := r.registry.Pair(r.Context(), "192.0.2.7", proto.Pair{Code: code, Name: string(role), Role: role})
 	if err != nil {
 		r.Fatal(err)
 	}

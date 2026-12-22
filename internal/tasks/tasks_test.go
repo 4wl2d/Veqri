@@ -202,6 +202,59 @@ func TestFollowThatBecomesTheNextTurn(t *testing.T) {
 	})
 }
 
+// The text comes just after the end of a turn that had another one added to it,
+// when nobody knows yet whether that was the end.
+func TestFollowRightAfterATurn(t *testing.T) {
+	inRig(t, func(r *rig) {
+		id := r.begin(proto.Claude, r.lamp, "почини падение")
+		r.follow(id, "и добавь тест")
+		r.play(r.claude, agenttest.Says("починил, тест есть")...)
+		r.follow(id, "и обнови описание")
+		r.pass(time.Minute) // the agent thinks
+		r.want(id, proto.TaskRunning)
+		if raised := r.alerts.take(); len(raised) != 0 {
+			t.Fatalf("raised = %q", raised)
+		}
+		waits := r.begin(proto.Codex, r.lamp, "проверь сборку")
+		if r.claude.Last().Closed() {
+			t.Fatal("the next task took the folder from an agent at work")
+		}
+		if err := r.Cancel(r.ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		r.pass(time.Second)
+		if n := r.claude.Last().Interrupts(); n != 1 {
+			t.Fatalf("%d interrupts", n)
+		}
+		r.want(id, proto.TaskCancelled)
+		r.want(waits, proto.TaskRunning)
+	})
+}
+
+// A command left in the background has ended, and the agent begins with another one.
+func TestAgentWakesUpWithACommand(t *testing.T) {
+	for name, step := range map[string]agent.Event{
+		"command": {Kind: agent.EventActivity, Log: proto.LogCommand, Text: "make test"},
+		"tool":    {Kind: agent.EventTool, Text: "web_search"},
+	} {
+		inRig(t, func(r *rig) {
+			id := r.begin(proto.Claude, r.lamp, "собери")
+			r.play(r.claude, agenttest.Says("сборка идёт")...)
+			r.pass(time.Minute)
+			r.play(r.claude, step)
+			r.pass(idleFor + time.Minute)
+			if r.want(id, proto.TaskRunning); r.claude.Last().Closed() {
+				t.Fatalf("%s: the session was closed under it", name)
+			}
+			if err := r.Cancel(r.ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			r.pass(stopWithin + time.Second)
+			r.want(id, proto.TaskCancelled)
+		})
+	}
+}
+
 func TestFollowWaitsForABusyAgent(t *testing.T) {
 	inRig(t, func(r *rig) {
 		r.claude.NoSteer = true
@@ -325,6 +378,67 @@ func TestCrashWhileSending(t *testing.T) {
 		}
 		r.follow(id, "продолжай")
 		if sent := r.claude.Last().Sent(); len(sent) != 1 || !strings.Contains(sent[0], "почини падение") || !strings.HasSuffix(sent[0], "продолжай") {
+			t.Fatalf("sent = %q", sent)
+		}
+	})
+}
+
+// An agent reads a follow-up only when its command ends, and before that the core
+// or the agent dies.
+func TestFollowThatTheAgentDidNotRead(t *testing.T) {
+	for name, broken := range map[string]func(r *rig){
+		"restart": func(r *rig) { r.reboot(nil) },
+		"crash of the agent": func(r *rig) {
+			_ = r.claude.Last().Close()
+			synctest.Wait()
+		},
+	} {
+		inRig(t, func(r *rig) {
+			id := r.begin(proto.Claude, r.lamp, "почини падение")
+			r.play(r.claude, agent.Event{Kind: agent.EventActivity, Log: proto.LogCommand, Text: "make"})
+			r.follow(id, "и обнови описание")
+			thread := r.claude.Last().Thread()
+			broken(r)
+			started := len(r.claude.Sessions())
+			r.pass(time.Hour)
+			if len(r.claude.Sessions()) != started {
+				t.Fatalf("%s: the task went on by itself", name)
+			}
+			want := "Работа прервалась. Я просил:\nпочини падение\nи обнови описание\n\nПосмотри, что уже сделано в папке. Теперь:\n\n"
+			r.follow(id, "продолжай")
+			if s := r.claude.Last(); s.Options.Resume != thread || !slices.Equal(s.Sent(), []string{want + "продолжай"}) {
+				t.Fatalf("%s: resumed %q with %q", name, s.Options.Resume, s.Sent())
+			}
+			if log := texts(r.detail(id).Log); strings.Contains(log, "прервалась") {
+				t.Fatalf("%s: log = %s", name, log)
+			}
+			// It breaks once more, and the first reminder is not repeated.
+			broken(r)
+			r.follow(id, "ещё раз")
+			want = strings.Replace(want, "описание\n", "описание\nпродолжай\n", 1)
+			if sent := r.claude.Last().Sent(); !slices.Equal(sent, []string{want + "ещё раз"}) {
+				t.Fatalf("%s: sent = %q", name, sent)
+			}
+			r.play(r.claude, agenttest.Says("готово")...)
+			r.follow(id, "спасибо")
+			if sent := r.claude.Last().Sent(); sent[len(sent)-1] != "спасибо" {
+				t.Fatalf("%s: sent = %q", name, sent)
+			}
+		})
+	}
+}
+
+// The first text of a later turn did not reach the agent either.
+func TestFollowThatCouldNotBeSent(t *testing.T) {
+	inRig(t, func(r *rig) {
+		id := r.begin(proto.Codex, r.lamp, "почини падение")
+		r.play(r.codex, agenttest.Says("починил")...)
+		r.codex.FailSend(errors.New("broken pipe"))
+		r.follow(id, "и обнови описание")
+		r.want(id, proto.TaskFailed)
+		r.codex.FailSend(nil)
+		r.follow(id, "продолжай")
+		if sent := r.codex.Last().Sent(); len(sent) != 1 || !strings.Contains(sent[0], "и обнови описание") {
 			t.Fatalf("sent = %q", sent)
 		}
 	})
@@ -469,6 +583,55 @@ func TestQuestions(t *testing.T) {
 		answers := r.codex.Last().Answers()
 		if len(answers) != 2 || answers[0].RequestID != "0" || answers[0].Choice != "once" || answers[1].RequestID != "2" {
 			t.Fatalf("answers = %+v", answers)
+		}
+	})
+}
+
+func TestAnswerThatTheAgentDoesNotTake(t *testing.T) {
+	inRig(t, func(r *rig) {
+		codex := &deaf{r.codex, fmt.Errorf("resume: %w", agent.ErrInUse)}
+		r.agents[0] = codex
+		id := r.begin(proto.Codex, r.lamp, "почини падение")
+		r.play(r.codex, command("0", "git push"))
+		answer := proto.TaskAnswer{RequestID: r.want(id, proto.TaskWaiting).Request.ID, Choice: agent.ChoiceOnce}
+		if err := r.Answer(r.ctx, answer); code(err) != proto.Unavailable {
+			t.Fatalf("answer = %v", err)
+		}
+		synctest.Wait()
+		if d := r.want(id, proto.TaskWaiting); d.Request == nil || d.Request.ID != answer.RequestID {
+			t.Fatalf("the question is gone: %+v", d.Request)
+		}
+		codex.err = nil
+		if err := r.Answer(r.ctx, answer); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		r.want(id, proto.TaskRunning)
+
+		// The agent took this one back, so nobody waits for the answer.
+		r.play(r.codex, command("1", "rm -r build"))
+		answer.RequestID = r.want(id, proto.TaskWaiting).Request.ID
+		codex.err = agent.ErrNotOpen
+		if err := r.Answer(r.ctx, answer); code(err) != proto.Expired {
+			t.Fatalf("answer = %v", err)
+		}
+		synctest.Wait()
+		r.want(id, proto.TaskRunning)
+	})
+	inRig(t, func(r *rig) { // the task ends before the answer fails
+		codex := &deaf{r.codex, errors.New("timeout")}
+		r.agents[0] = codex
+		id := r.begin(proto.Codex, r.lamp, "почини падение")
+		r.play(r.codex, command("0", "git push"))
+		question := r.want(id, proto.TaskWaiting).Request.ID
+		if _, err := r.store.DB().Exec("UPDATE tasks SET state = 'cancelled'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Answer(r.ctx, proto.TaskAnswer{RequestID: question, Choice: agent.ChoiceOnce}); code(err) != proto.Unavailable {
+			t.Fatalf("answer = %v", err)
+		}
+		if d := r.detail(id); d.Request != nil {
+			t.Fatalf("a question of a task that has ended: %+v", d.Request)
 		}
 	})
 }
@@ -627,6 +790,29 @@ func TestCancelWhileOpening(t *testing.T) {
 	})
 }
 
+// The cancel comes at the moment when the agent has started.
+func TestCancelAsTheSessionOpens(t *testing.T) {
+	for range 20 {
+		inRig(t, func(r *rig) {
+			gate := make(chan struct{})
+			r.claude.Opening = func(context.Context, agent.Options) error {
+				<-gate
+				return nil
+			}
+			id := r.begin(proto.Claude, r.lamp, "почини падение")
+			close(gate)
+			if err := r.Cancel(r.ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			r.pass(idleFor + time.Second)
+			r.want(id, proto.TaskCancelled)
+			if s := r.claude.Last(); s != nil && !s.Closed() {
+				t.Fatal("the agent stays for ever")
+			}
+		})
+	}
+}
+
 func TestStopAsAnAnswer(t *testing.T) {
 	inRig(t, func(r *rig) {
 		id := r.begin(proto.Codex, r.lamp, "почини падение")
@@ -672,6 +858,37 @@ func TestDatabaseFailure(t *testing.T) {
 		if d := r.detail(id); !strings.HasSuffix(texts(d.Log), "read a.go\nagent Читаю") {
 			t.Fatalf("log = %s", texts(d.Log))
 		}
+	})
+}
+
+func TestEndThatCannotBeStoredAtOnce(t *testing.T) {
+	inRig(t, func(r *rig) {
+		id := r.begin(proto.Codex, r.lamp, "почини падение")
+		waits := r.begin(proto.Claude, r.lamp, "проверь сборку")
+		sql := func(text string) {
+			if _, err := r.store.DB().Exec(text); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sql("CREATE TRIGGER full BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+		r.play(r.codex, agenttest.Says("починил")...)
+		r.pass(time.Minute)
+		r.want(id, proto.TaskRunning)
+		if raised := r.alerts.take(); len(raised) != 0 {
+			t.Fatalf("raised = %q", raised)
+		}
+		sql("DROP TRIGGER full")
+		r.pass(retryAfter)
+		if d := r.want(id, proto.TaskDone); d.Result != "починил" {
+			t.Fatalf("result = %q", d.Result)
+		}
+		r.want(waits, proto.TaskRunning)
+
+		// The core ends while it tries.
+		sql("CREATE TRIGGER full BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+		r.play(r.claude, agenttest.Says("собирается")...)
+		r.reboot(func() { sql("DROP TRIGGER full") })
+		r.want(waits, proto.TaskInterrupted)
 	})
 }
 
@@ -920,7 +1137,8 @@ func TestTools(t *testing.T) {
 			t.Fatalf("projects = %s", text)
 		}
 		result := call("task_start", `{"project":"лэмп","text":"почини падение"}`)
-		if result.Draft == nil || result.Draft.Plan.Title != "Codex → lamp" {
+		// What the model asks for may come from a stranger, so a tap starts it.
+		if result.Draft == nil || result.Draft.Plan.Title != "Codex → lamp" || result.Draft.Plan.Confirm != "tap" {
 			t.Fatalf("result = %+v", result)
 		}
 		if tasks, _ := r.List(r.ctx); len(tasks) != 0 {
@@ -959,6 +1177,18 @@ func TestAgentStatus(t *testing.T) {
 		}
 		if r.bus.changed("projects") == told {
 			t.Fatal("nobody was told")
+		}
+
+		// The rules of the owner keep Codex from working. The task says which file.
+		const file = "/home/anna/.codex/rules/mine.rules"
+		r.codex.FailCheck(&agent.RulesError{File: file})
+		r.codex.FailOpen(&agent.RulesError{File: file})
+		id := r.begin(r.codex.ID(), r.lamp, "Почини лампу")
+		if d := r.detail(id); d.State != proto.TaskFailed || !strings.Contains(d.Error, file) || !strings.Contains(d.Error, "Уберите") {
+			t.Fatalf("task = %s, %q", d.State, d.Error)
+		}
+		if agents = r.Agents(r.ctx); !strings.Contains(agents[0].Problem, file) {
+			t.Fatalf("agents = %+v", agents)
 		}
 	})
 }

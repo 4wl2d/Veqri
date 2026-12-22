@@ -78,7 +78,7 @@ func TestProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 		if project.Name != "night-lamp" || project.LastUsed != nil ||
-			!slices.Equal(project.Aliases, []string{"ночник", "night lamp", "найт ламп", "нигхт ламп"}) {
+			!slices.Equal(project.Aliases, []string{"ночник"}) {
 			t.Fatalf("project = %+v", project)
 		}
 		dir, err := r.projects.Dir(r.ctx, project.ID)
@@ -98,7 +98,7 @@ func TestProjects(t *testing.T) {
 
 		// The same folder again is the same project, whatever its path looks like.
 		again, err := r.projects.Add(r.ctx, real, "Ночник", nil)
-		if err != nil || again.ID != project.ID || again.Name != "Ночник" || !slices.Equal(again.Aliases, []string{"nochnik"}) {
+		if err != nil || again.ID != project.ID || again.Name != "Ночник" || again.Aliases == nil || len(again.Aliases) != 0 {
 			t.Fatalf("again = %+v, %v", again, err)
 		}
 		if _, err := r.projects.Add(r.ctx, real, "LAMP", nil); code(err) != proto.Conflict {

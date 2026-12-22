@@ -79,7 +79,7 @@ func (c *console) link(r *http.Request) (any, error) {
 }
 
 func (c *console) status(r *http.Request) (any, error) {
-	return Status{Version: c.Version, Lang: c.Settings.Get().Lang, Origin: c.Origin(), Parts: c.Parts(r.Context())}, nil
+	return Status{Version: core.Version, Lang: c.Settings.Get().Lang, Origin: c.Origin(), Parts: c.Parts(r.Context())}, nil
 }
 
 func (c *console) network(r *http.Request) (any, error) {
@@ -114,6 +114,13 @@ func (c *console) revoke(r *http.Request) (any, error) {
 func (c *console) widget(r *http.Request) (any, error) {
 	key, err := c.WidgetKey(r.Context())
 	return Widget{Key: key}, err
+}
+
+func (c *console) newWidget(r *http.Request) (any, error) {
+	if err := c.ForgetWidgetKey(r.Context()); err != nil {
+		return nil, err
+	}
+	return c.widget(r)
 }
 
 func (c *console) projects(r *http.Request) (any, error) {

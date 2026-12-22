@@ -103,7 +103,10 @@ func (t fakeTasks) Start(context.Context, proto.TaskStart) (string, error) {
 func (t fakeTasks) Follow(context.Context, proto.TaskFollow) error {
 	return errors.New("voice continues nothing by itself")
 }
-func (t fakeTasks) Cancel(context.Context, string) error { return errors.New("not by voice") }
+func (t fakeTasks) Cancel(_ context.Context, id string) error {
+	t.note("cancel %s", id)
+	return nil
+}
 func (t fakeTasks) Answer(_ context.Context, a proto.TaskAnswer) error {
 	t.note("answer %s %s %v", a.RequestID, a.Choice, a.Answers)
 	return nil
@@ -135,8 +138,8 @@ func (t fakeTasks) DraftFollow(_ context.Context, id, text string) (core.Draft, 
 type fakeProjects struct{ *world }
 
 var (
-	weatherName = regexp.MustCompile(`(?i)[ ,]*(в проекте |в |in )?(погод[аеу]|weather)`)
-	unclearName = regexp.MustCompile(`(?i)лавк`)
+	weatherName = regexp.MustCompile(`(?i)[ ,]*(в проекте |в |in (the )?)?(погод[аеуы]|weather( project)?)`)
+	unclearName = regexp.MustCompile(`(?i)лавк|shop`)
 )
 
 func (p fakeProjects) List(context.Context) ([]proto.Project, error) { return p.projects, nil }
@@ -145,7 +148,7 @@ func (p fakeProjects) Match(_ context.Context, spoken string) ([]proto.Project, 
 		return p.projects[:1], strings.TrimLeft(weatherName.ReplaceAllString(spoken, ""), " ,."), true, nil
 	}
 	if unclearName.MatchString(spoken) {
-		return []proto.Project{p.projects[2], p.projects[1]}, "", false, nil
+		return []proto.Project{p.projects[2], p.projects[1]}, spoken, false, nil
 	}
 	return nil, spoken, false, nil
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/veqri/veqri/internal/buildinfo"
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/pairing"
 	"github.com/veqri/veqri/internal/proto"
@@ -30,7 +29,6 @@ const (
 	maxTopics  = 64
 	maxActive  = 64  // requests of one client at a time
 	maxWaiting = 256 // answers and events for a client that does not read
-	wrongTries = 20  // tokens a minute from one address
 
 	requestRate  = 30.0 // a second
 	requestBurst = 120.0
@@ -72,11 +70,6 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		address = r.RemoteAddr
 	}
 	h.mu.Lock()
-	if guard := h.guards[address]; guard != nil && guard.Locked() {
-		h.mu.Unlock()
-		http.Error(w, "too many unknown tokens", http.StatusTooManyRequests)
-		return
-	}
 	if h.closed {
 		h.mu.Unlock()
 		http.Error(w, "restarting", http.StatusServiceUnavailable)
@@ -123,7 +116,6 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		code, reason := websocket.StatusInternalError, "try again"
 		switch {
 		case errors.Is(err, pairing.ErrUnknown):
-			h.wrongToken(address)
 			code, reason = proto.CloseUnauthorized, "unknown token"
 		case errors.Is(err, pairing.ErrRevoked):
 			code, reason = proto.CloseRevoked, "revoked"
@@ -190,20 +182,6 @@ func credentials(r *http.Request) (token, version string) {
 func loopback(address string) bool {
 	ip := net.ParseIP(address)
 	return ip != nil && ip.IsLoopback()
-}
-
-func (h *Hub) wrongToken(address string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for known, guard := range h.guards {
-		if guard.Idle() {
-			delete(h.guards, known)
-		}
-	}
-	if h.guards[address] == nil {
-		h.guards[address] = &pairing.Guard{Max: wrongTries}
-	}
-	h.guards[address].Fail()
 }
 
 // end says goodbye in the background. hub.mu must be held.
@@ -331,11 +309,10 @@ func (c *client) hello(req proto.Request) {
 	for _, fn := range callbacks {
 		fn(c.from, hello)
 	}
-	build, _ := buildinfo.Current()
 	// The answer is queued before the client counts as online, so nothing can
 	// overtake it.
 	c.reply(req, proto.Welcome{
-		Server: "veqri/" + build.Version, Instance: c.hub.instance,
+		Server: "veqri/" + core.Version, Instance: c.hub.instance,
 		Now: time.Now().UTC().Truncate(time.Millisecond), Protocol: proto.Version,
 	})
 	if c.hub.join(c, hello.Lang) {

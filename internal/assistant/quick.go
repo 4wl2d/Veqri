@@ -27,7 +27,7 @@ type spare struct {
 // as this one is taken.
 func (a *Assistant) stock(ctx context.Context) {
 	for ctx.Err() == nil {
-		t, err := a.brains.start(ctx, a.Settings.Get().Brain, false, agent.Talk{System: quickSystem})
+		t, err := a.brains.start(ctx, a.Settings.Get().Brain, agent.Talk{System: quickSystem})
 		wait := time.NewTimer(reopenEvery)
 		if err != nil {
 			select {

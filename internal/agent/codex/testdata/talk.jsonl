@@ -4,7 +4,7 @@
 {"out": {"method": "remoteControl/status/changed", "params": {"status": "disabled"}}}
 {"in": {"id": "$c52", "method": "config/read", "params": {}}}
 {"out": {"id": "$c52", "result": {"config": {"approval_policy": "never", "sandbox_mode": "danger-full-access", "mcp_servers": {"desk": {"command": "desk"}}}}}}
-{"in": {"id": "$c53", "method": "thread/start", "params": {"approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "read-only", "model": "gpt-6-luna", "baseInstructions": "Be brief.", "config": {"mcp_servers.desk.enabled": false, "web_search": "live", "mcp_servers.lamp": {"url": "http://127.0.0.1:1", "bearer_token_env_var": "VEQRI_MCP_TOKEN", "required": true}}}}}
+{"in": {"id": "$c53", "method": "thread/start", "params": {"approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "read-only", "model": "gpt-6-luna", "baseInstructions": "Be brief.", "config": {"mcp_servers.desk.enabled": false, "web_search": "live", "mcp_servers.lamp": {"url": "http://127.0.0.1:1", "bearer_token_env_var": "VEQRI_MCP_TOKEN", "required": true}}, "ephemeral": true}}}
 {"out": {"id": "$c53", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": {"type": "readOnly", "networkAccess": false}}}}
 {"in": {"id": "$c54", "method": "turn/start", "params": {"approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "effort": "low", "model": "gpt-6-luna", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}}}}
 {"out": {"id": "$c54", "result": {"turn": {"id": "t1"}}}}
@@ -17,5 +17,5 @@
 {"in": {"id": 1, "error": {"code": -32601}}}
 {"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Which lamp?", "delivery": "async", "questions": [{"title": "Which colour?", "options": ["red", "blue"]}]}}, "emittedAtMs": 1}}
 {"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1", "status": "completed", "error": null}}, "emittedAtMs": 1}}
-{"in": {"id": "$c55", "method": "thread/archive", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"in": {"id": "$c55", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
 {"out": {"id": "$c55", "result": {}}}

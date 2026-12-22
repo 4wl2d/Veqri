@@ -169,7 +169,7 @@ func TestMessagesAreGrouped(t *testing.T) {
 	group := note("4", "Chat", "Дача", "кто везёт дрова?", now.Add(-time.Minute), true)
 	group.Person = "Лена"
 	bus.report(t, "phone.notifications", proto.PhoneNotifications{Items: []proto.PhoneNotification{
-		note("1", "Chat", "Лена", "привет", now.Add(-3*time.Minute), true),
+		note("1", "Chat", "Лена", "привет", now.Add(-3*time.Minute), false),
 		note("2", "Chat", "Лена", "ты где?", now, false),
 		note("3", "Mail", "Лена", "отчёт", now.Add(-2*time.Minute), false),
 		group,
@@ -197,7 +197,7 @@ func TestMessagesAreGrouped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(one.Body, "ты где?") || !strings.Contains(one.Body, "привет") || one.Talk == "" {
+	if !strings.Contains(one.Body, "ты где?") || !strings.Contains(one.Body, "привет") || one.Talk != "" {
 		t.Errorf("thread = %+v", one)
 	}
 	group.Person, group.Text = "Олег", "я везу"
@@ -244,6 +244,30 @@ func TestReplyIsSentOnceAfterTheTap(t *testing.T) {
 	}
 	if _, err := plans.draft.Run(t.Context(), ""); code(err) != proto.NotFound {
 		t.Fatalf("second run: %v, want not_found", err)
+	}
+}
+
+func TestTwoPeopleOfOneName(t *testing.T) {
+	p, bus, plans := setup(t)
+	now := time.Now()
+	bus.report(t, "phone.notifications", proto.PhoneNotifications{Items: []proto.PhoneNotification{
+		note("work", "Chat", "Саша", "отчёт готов?", now.Add(-time.Minute), true), note("home", "Chat", "Саша", "купи хлеб", now, true)}})
+	m := p.Messages(plans)
+	threads := m.threads()
+	if len(threads) != 2 {
+		t.Fatalf("threads = %+v", threads)
+	}
+	if _, err := m.Talk(t.Context(), proto.VoiceContext{Path: "messages", Row: threads[1].id}, "почти готов"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plans.draft.Run(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if calls := bus.taken(); !slices.Equal(calls, []string{`phone.reply {"key":"work","text":"Почти готов"}`}) {
+		t.Errorf("calls = %v", calls)
+	}
+	if left := m.threads(); len(left) != 1 || left[0].items[0].Key != "home" {
+		t.Errorf("left = %+v", left)
 	}
 }
 
@@ -300,7 +324,7 @@ func TestDismiss(t *testing.T) {
 	p, bus, plans := setup(t)
 	now := time.Now()
 	bus.report(t, "phone.notifications", proto.PhoneNotifications{Items: []proto.PhoneNotification{
-		note("1", "Chat", "Лена", "раз", now, true), note("2", "Chat", "Лена", "два", now, true), note("3", "Chat", "Олег", "три", now, true)}})
+		note("1", "Chat", "Лена", "раз", now, false), note("2", "Chat", "Лена", "два", now, false), note("3", "Chat", "Олег", "три", now, true)}})
 	m := p.Messages(plans)
 	bus.answer = func(context.Context, string) error { return proto.Fail(proto.NotFound, "already read") }
 	i := slices.IndexFunc(m.threads(), func(t thread) bool { return t.from == "Лена" })
@@ -373,6 +397,9 @@ func TestMedia(t *testing.T) {
 		"выключи":           `phone.media {"action":"pause"}`,
 		"продолжай":         `phone.media {"action":"play"}`,
 		"найди телефон":     `phone.ring {"on":true}`,
+		"Где мой телефон?":  `phone.ring {"on":true}`,
+		"find my phone":     `phone.ring {"on":true}`,
+		"find the next one": `phone.media {"action":"next"}`,
 		"хватит звонить":    `phone.ring {"on":false}`,
 		"play the next one": `phone.media {"action":"next"}`,
 	} {
@@ -383,8 +410,10 @@ func TestMedia(t *testing.T) {
 			t.Errorf("%q: calls = %v, want %s", spoken, calls, want)
 		}
 	}
-	if _, err := m.Talk(t.Context(), proto.VoiceContext{}, "какая погода"); code(err) != proto.BadRequest {
-		t.Errorf("unknown words: %v", err)
+	for _, spoken := range []string{"какая погода", "найди песню про лето", "позвони маме"} {
+		if _, err := m.Talk(t.Context(), proto.VoiceContext{}, spoken); code(err) != proto.BadRequest {
+			t.Errorf("%q: %v", spoken, err)
+		}
 	}
 	if _, err := m.Act(t.Context(), proto.ViewAct{Path: "media", Action: "pause"}); err != nil {
 		t.Fatal(err)

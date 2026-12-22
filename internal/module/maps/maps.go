@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/veqri/veqri/internal/core"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/store"
 )
@@ -422,7 +423,7 @@ func (m *Module) remember(ctx context.Context, name string) (*proto.Receipt, err
 func (m *Module) Info(context.Context) proto.ModuleInfo {
 	info := proto.ModuleInfo{ID: "maps", Title: m.text("Карты", "Maps"), Screen: proto.ScreenView}
 	if g := m.current(); g != nil && !g.done {
-		info.Glance = "→ " + short(g.to.Name, 22)
+		info.Glance = "→ " + phrase.Cut(g.to.Name, 22)
 	}
 	return info
 }
@@ -449,7 +450,7 @@ func (m *Module) View(ctx context.Context, path string) (proto.View, error) {
 		return m.goView(view), nil
 	}
 	if wanted, ok := strings.CutPrefix(path, "maps/find/"); ok && wanted != "" {
-		view.Title, view.Empty = capital(understand(wanted).query), m.text("Ищу…", "Searching…")
+		view.Title, view.Empty = phrase.Capital(understand(wanted).query), m.text("Ищу…", "Searching…")
 		return m.prepare(ctx, view, func(ctx context.Context) proto.View { return m.findView(ctx, view, wanted) }), nil
 	}
 	if wanted, by, ok := m.wayTo(path); ok {
@@ -589,7 +590,7 @@ func (m *Module) toView(ctx context.Context, view proto.View, wanted string, by 
 		view.Title, view.Status = t.to.Name, t.by.word(lang)
 		for _, by := range []mode{foot, bike, car} {
 			if by != t.by {
-				view.Actions = append(view.Actions, proto.Action{ID: string(by), Label: capital(by.word(lang))})
+				view.Actions = append(view.Actions, proto.Action{ID: string(by), Label: phrase.Capital(by.word(lang))})
 			}
 		}
 	}
@@ -730,7 +731,7 @@ func (m *Module) Talk(ctx context.Context, where proto.VoiceContext, spoken stri
 	case w.query == "" && w.by != "" && onWay:
 		m.choose(where.Path, w.by)
 		m.bus.Changed("view:" + where.Path)
-		return proto.VoiceResult{Text: spoken, Receipt: &proto.Receipt{Title: capital(w.by.word(m.settings.Get().Lang))}}, nil
+		return proto.VoiceResult{Text: spoken, Receipt: &proto.Receipt{Title: phrase.Capital(w.by.word(m.settings.Get().Lang))}}, nil
 	case w.query == "":
 		return proto.VoiceResult{}, proto.Fail(proto.BadRequest, m.text("Назовите место, например «аптека рядом»", "Name a place, for example “pharmacy nearby”"))
 	case favourite(w.query) != "":
@@ -803,12 +804,4 @@ func (m *Module) routeTool(ctx context.Context, args json.RawMessage) (core.Tool
 		Text: fmt.Sprintf("Guidance to %s has started: %.0f metres, %.0f minutes.", t.to.title(), t.route.line.length(), t.route.lasts.Minutes()),
 		Open: &proto.Link{Screen: proto.ScreenView, ID: "maps/go"},
 	}, nil
-}
-
-func short(text string, limit int) string {
-	runes := []rune(text)
-	if len(runes) <= limit {
-		return text
-	}
-	return strings.TrimSpace(string(runes[:limit-1])) + "…"
 }

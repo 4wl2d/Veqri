@@ -16,8 +16,8 @@ import (
 
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/ids"
-	"github.com/veqri/veqri/internal/module/phrase"
 	"github.com/veqri/veqri/internal/module/when"
+	"github.com/veqri/veqri/internal/phrase"
 	"github.com/veqri/veqri/internal/proto"
 	"github.com/veqri/veqri/internal/store"
 )
@@ -266,7 +266,8 @@ var (
 	// lead is how people begin to dictate a note.
 	lead = regexp.MustCompile(`(?i)^(?:(?:запиши|запомни)(?:\s+(?:новую\s+)?заметку)?|(?:добавь|создай|сохрани)\s+(?:новую\s+)?заметку|(?:новая\s+)?заметка|` +
 		`(?:take|make|add|save|write)\s+(?:a\s+)?(?:new\s+)?note|(?:new\s+)?note|write\s+down)(?:$|[\s:,.—-]+(?:(?:что|that)\s+)?)`)
-	lookup = regexp.MustCompile(`(?i)^(?:найди|поищи|найти|find|search(?:\s+for)?|look\s+for)\s+(?:мне\s+)?(?:(?:заметку|заметки|the\s+note|notes?)\s+)?(?:(?:про|о|об|about|on)\s+)?(.+)$`)
+	lookup = regexp.MustCompile(`(?i)^(?:(?:найди|поищи|найти|find|search(?:\s+for)?|look\s+for)\s+(?:мне\s+)?(?:(?:заметку|заметки|the\s+note|notes?)\s+)?(?:(?:про|о|об|about|on)\s+)?|` +
+		`что\s+я\s+(?:записывал|записал|писал)а?\s+(?:про|о|об)\s+|what\s+did\s+i\s+write\s+(?:down\s+)?about\s+)(.+)$`)
 )
 
 // Talk saves what was said, or looks for a note.

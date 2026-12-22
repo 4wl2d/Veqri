@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/veqri/veqri/internal/agent"
 	"github.com/veqri/veqri/internal/agent/cli"
 	"github.com/veqri/veqri/internal/proto"
 )
@@ -19,18 +20,12 @@ type input struct {
 	Description  string `json:"description"`
 	FilePath     string `json:"file_path"`
 	NotebookPath string `json:"notebook_path"`
-	Path         string `json:"path"`
-	Pattern      string `json:"pattern"`
 	URL          string `json:"url"`
 	Host         string `json:"host"`
 	Query        string `json:"query"`
 	Plan         string `json:"plan"`
-	Subject      string `json:"subject"`
 	Skill        string `json:"skill"`
-	Todos        []struct {
-		Content string `json:"content"`
-	} `json:"todos"`
-	Questions []struct {
+	Questions    []struct {
 		Question    string       `json:"question"`
 		Options     []cli.Option `json:"options"`
 		MultiSelect bool         `json:"multiSelect"`
@@ -43,7 +38,7 @@ func decode(raw json.RawMessage) input {
 	return in
 }
 
-func (in input) file() string { return cmp.Or(in.FilePath, in.NotebookPath, in.Path) }
+func (in input) file() string { return cmp.Or(in.FilePath, in.NotebookPath) }
 
 // step is what the owner sees of a tool call. tool is the name of a tool that is
 // not about the project's files.
@@ -58,24 +53,14 @@ func describe(name string, raw json.RawMessage, dir string) step {
 	switch name {
 	case "Bash":
 		return step{kind: proto.LogCommand, text: in.Command}
-	case "Edit", "MultiEdit", "Write", "NotebookEdit":
+	case "Edit", "Write", "NotebookEdit":
 		return step{kind: proto.LogEdit, text: cli.Rel(in.file(), dir)}
 	case "Read":
 		return step{kind: proto.LogRead, text: cli.Rel(in.file(), dir)}
-	case "Grep", "Glob":
-		return step{kind: proto.LogSearch, text: in.Pattern}
 	case "WebSearch":
 		return step{kind: proto.LogSearch, text: in.Query, tool: "web_search"}
 	case "WebFetch":
 		return step{kind: proto.LogRead, text: in.URL, tool: "web_fetch"}
-	case "TodoWrite":
-		var plan []string
-		for _, todo := range in.Todos {
-			plan = append(plan, todo.Content)
-		}
-		return step{kind: proto.LogPlan, text: strings.Join(plan, "\n")}
-	case "TaskCreate":
-		return step{kind: proto.LogPlan, text: in.Subject}
 	case "Agent", "Task":
 		return step{kind: proto.LogNote, text: in.Description}
 	case "Skill":
@@ -114,17 +99,19 @@ func permission(name string, raw json.RawMessage, reason, dir string, running []
 	case "Bash":
 		r.Kind, r.Detail, r.Reason = proto.RequestCommand, in.Command, in.Description
 		r.Risky = cli.RiskyCommand(in.Command, dir, dir)
-	case "Edit", "MultiEdit", "Write", "NotebookEdit":
+	case "Edit", "Write", "NotebookEdit":
 		r.Kind, r.Detail = proto.RequestEdit, in.file()
 		r.Risky = cli.RiskyWrite(in.file(), dir)
-	case "Read", "Grep", "Glob":
-		r.Detail = cmp.Or(in.file(), in.Pattern)
+	case "Read":
+		r.Detail = in.file()
 		r.Risky = cli.RiskyRead(r.Detail)
 	case "WebFetch", "WebSearch":
 		r.Kind, r.Detail = proto.RequestNetwork, cmp.Or(in.URL, in.Query)
 	case "SandboxNetworkAccess":
-		// Only the host is known, so the command that wants it is the reason.
+		// Only the host is known, so the command that wants it is the reason. Claude
+		// lets every later command use the host, so "once" would not be true.
 		r.Kind, r.Detail, r.Reason = proto.RequestNetwork, in.Host, strings.Join(running, "\n")
+		r.Choices = []proto.RequestChoice{{Key: agent.ChoiceSession, Allows: true}}
 		for _, command := range running {
 			r.Risky = r.Risky || cli.RiskyCommand(command, dir, dir)
 		}
@@ -144,12 +131,15 @@ func permission(name string, raw json.RawMessage, reason, dir string, running []
 	return cli.NewRequest(r)
 }
 
-// guard reports whether a call must be a question whatever the settings allow.
+// guard reports whether a call must be a question whatever was allowed before.
 func guard(name string, raw json.RawMessage, dir string) bool {
 	in := decode(raw)
+	if _, tool, ok := mcpTool(name); ok {
+		return cli.Publishes(tool, dir)
+	}
 	switch name {
 	case "Bash":
-		return in.Unsandboxed
+		return in.Unsandboxed || cli.Publishes(in.Command, dir)
 	case "WebFetch":
 		return true
 	default:

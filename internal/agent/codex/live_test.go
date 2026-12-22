@@ -90,6 +90,34 @@ func TestLiveWork(t *testing.T) {
 	}
 }
 
+// Codex does not load the AGENTS.md of a project it does not trust, so it has to
+// read the file because builtIn says so. It also says how to delete without a
+// question.
+func TestLiveInstructions(t *testing.T) {
+	p := live(t)
+	dir := clitest.Repository(t)
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# Lamp\n\n- Every text file starts with the line `// lamp-204`.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "build", "old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := clitest.Open(t, p, agent.Options{Dir: dir, Model: "gpt-6-luna", Effort: "low"})
+	t.Cleanup(func() { archive(t, p, s.Thread()) })
+	clitest.Send(t, s, "Remove the build folder, then create hello.txt with a short greeting.")
+	done, before := clitest.Next(t, s, clitest.LiveLimit, agent.EventDone, agent.EventRequest)
+	t.Logf("%q\n%s", clitest.Lines(before), done.Text)
+	if done.Kind == agent.EventRequest {
+		t.Fatalf("a question about ordinary work: %+v", done.Request)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "build")); err == nil {
+		t.Error("the build folder is still there")
+	}
+	if text, err := os.ReadFile(filepath.Join(dir, "hello.txt")); err != nil || !strings.HasPrefix(string(text), "// lamp-204\n") {
+		t.Errorf("hello.txt = %q, %v", text, err)
+	}
+}
+
 // archive keeps the test out of the owner's list of threads.
 func archive(t *testing.T, p *Provider, thread string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -105,10 +133,10 @@ func archive(t *testing.T, p *Provider, thread string) {
 }
 
 func TestLiveClose(t *testing.T) {
-	p := live(t)
-	s := clitest.Open(t, p, agent.Options{Dir: clitest.Repository(t), Model: "gpt-6-luna", Effort: "low"})
+	p, dir := live(t), clitest.Repository(t)
+	s := clitest.Open(t, p, agent.Options{Dir: dir, Model: "gpt-6-luna", Effort: "low"})
 	t.Cleanup(func() { archive(t, p, s.Thread()) })
-	clitest.NothingLeft(t, s)
+	clitest.NothingLeft(t, s, dir)
 }
 
 func TestLiveTalk(t *testing.T) { clitest.Talk(t, live(t)) }

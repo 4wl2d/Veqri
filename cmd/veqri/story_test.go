@@ -368,6 +368,11 @@ func TestChatPreparesAnEventForThePhone(t *testing.T) {
 		t.Errorf("event %+v, outcome %+v", event, outcome)
 	}
 	linktest.Topic(glasses, "agenda", soon, func(a proto.Agenda) bool { return len(a.Events) == 2 })
+
+	// A phone that may not read its calendar sends an empty one. That is no free day.
+	phone.Must("phone.state", proto.PhoneState{Permissions: map[string]bool{"calendar": false}}, nil)
+	phone.Must("phone.calendar", proto.PhoneCalendar{From: today.Format(time.DateOnly), To: today.AddDate(0, 0, 21).Format(time.DateOnly)}, nil)
+	linktest.Topic(glasses, "agenda", soon, func(a proto.Agenda) bool { return a.Source == "none" })
 }
 
 func TestConversationEndsWithASummary(t *testing.T) {

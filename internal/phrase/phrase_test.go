@@ -2,6 +2,22 @@ package phrase
 
 import "testing"
 
+func TestCut(t *testing.T) {
+	for _, c := range []struct {
+		text  string
+		limit int
+		want  string
+	}{
+		{" Обед\nс Леной ", 20, "Обед\nс Леной"},
+		{"Обед с Леной", 12, "Обед с Леной"},
+		{"Обед с Леной", 8, "Обед с…"},
+	} {
+		if got := Cut(c.text, c.limit); got != c.want {
+			t.Errorf("Cut(%q, %d) = %q, want %q", c.text, c.limit, got, c.want)
+		}
+	}
+}
+
 func TestShort(t *testing.T) {
 	for _, c := range []struct {
 		text  string

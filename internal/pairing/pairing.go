@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,7 +37,7 @@ var (
 const (
 	codeDigits = 8
 	codeLife   = 10 * time.Minute
-	wrongCodes = 5
+	wrongCodes = 5 // in a minute from one address
 	longName   = 64
 	consoleID  = "console"
 )
@@ -54,13 +55,18 @@ type Registry struct {
 
 	// mu makes guesses take turns, so that parallel ones cannot outrun the lock.
 	mu    sync.Mutex
-	guard Guard
+	wrong []guess // of the last minute
 
 	console string // the token of this run
 }
 
+type guess struct {
+	address string
+	at      time.Time
+}
+
 func New(s *store.Store) *Registry {
-	return &Registry{store: s, guard: Guard{Max: wrongCodes}, console: newToken()}
+	return &Registry{store: s, console: newToken()}
 }
 
 // NewCode returns a code for one device. Earlier codes stop working.
@@ -84,9 +90,9 @@ func (r *Registry) NewCode(ctx context.Context) (code string, expires time.Time,
 	return code, expires, nil
 }
 
-// Pair exchanges a code for the token of a new device. Its errors are
-// ErrRequest, ErrCode, ErrLocked or a failure of the database.
-func (r *Registry) Pair(ctx context.Context, p proto.Pair) (proto.Paired, error) {
+// Pair exchanges a code for the token of a new device at the address. Its errors
+// are ErrRequest, ErrCode, ErrLocked or a failure of the database.
+func (r *Registry) Pair(ctx context.Context, address string, p proto.Pair) (proto.Paired, error) {
 	// The code is typed in groups.
 	code := strings.NewReplacer(" ", "", "-", "").Replace(p.Code)
 	name := strings.TrimSpace(p.Name)
@@ -95,7 +101,7 @@ func (r *Registry) Pair(ctx context.Context, p proto.Pair) (proto.Paired, error)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.guard.Locked() {
+	if r.locked(address) {
 		return proto.Paired{}, ErrLocked
 	}
 	paired := proto.Paired{DeviceID: ids.New(), Token: newToken()}
@@ -120,13 +126,26 @@ func (r *Registry) Pair(ctx context.Context, p proto.Pair) (proto.Paired, error)
 		return err
 	})
 	if errors.Is(err, ErrCode) {
-		r.guard.Fail()
+		r.wrong = append(r.wrong, guess{address, time.Now()})
 		return proto.Paired{}, ErrCode
 	}
 	if err != nil {
 		return proto.Paired{}, fmt.Errorf("pair a device: %w", err)
 	}
 	return paired, nil
+}
+
+// locked reports whether the address has used up its guesses. The others go on:
+// any web page can guess, and it must not keep the owner's devices out.
+func (r *Registry) locked(address string) bool {
+	r.wrong = slices.DeleteFunc(r.wrong, func(g guess) bool { return time.Since(g.at) >= time.Minute })
+	guesses := 0
+	for _, g := range r.wrong {
+		if g.address == address {
+			guesses++
+		}
+	}
+	return guesses >= wrongCodes
 }
 
 // Authenticate finds the device of a token. Its errors are ErrUnknown,

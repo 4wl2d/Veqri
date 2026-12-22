@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -32,6 +33,27 @@ func TestOpenTwiceKeepsData(t *testing.T) {
 	}
 	if found, err := second.Get(ctx, "missing", &value); err != nil || found {
 		t.Fatalf("missing key: found=%v err=%v", found, err)
+	}
+}
+
+// A loss of power cannot be tried here, so this looks at what SQLite is told.
+func TestCommitsReachTheDisk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "veqri.db")
+	s, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for pragma, want := range map[string]int{"synchronous": 2, "fullfsync": 1} {
+		var got int
+		if err := s.DB().QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %d, %v; want %d", pragma, got, err, want)
+		}
+	}
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if info, err := os.Stat(name); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v, %v", filepath.Base(name), info, err)
+		}
 	}
 }
 

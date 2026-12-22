@@ -138,17 +138,38 @@ func newLaunch(o agent.Options, dir, mode string) launch {
 	}
 }
 
-// work edits files in the project and runs commands in a sandbox that keeps
-// writes inside the project and has no network. Everything else asks.
+// workTools are the built-in tools of a task. Claude has more of them in every
+// version, and some work in the background or reach the owner's other sessions and
+// devices without a question.
+const workTools = "AskUserQuestion,Bash,Edit,EnterPlanMode,ExitPlanMode,LSP,NotebookEdit,Read,Skill,Task,ToolSearch,WebFetch,WebSearch,Write"
+
+// workSettings keeps the writes of commands inside the project and gives them no
+// network. Nothing runs in the background: the task would be done before its
+// build is, and the end of the session would kill the build. So a command may
+// take an hour. These variables are here because the owner's own settings win
+// over the environment.
+const workSettings = `{
+	"sandbox": {"enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": true},
+	"env": {
+		"CLAUDE_CODE_DISABLE_CRON": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+		"BASH_DEFAULT_TIMEOUT_MS": "3600000", "BASH_MAX_TIMEOUT_MS": "3600000"
+	}
+}`
+
+// workHint keeps Claude from asking for nothing: it stops at a harmless command in
+// the sandbox when the command has a variable in it.
+const workHint = "A command with a shell variable or $? stops and waits until the owner allows it. The exit code of a command is reported to you anyway, so leave $? out."
+
+// work edits files in the project and runs commands in a sandbox. Everything
+// else asks.
 func work(o agent.Options) (launch, error) {
 	l := newLaunch(o, o.Dir, "acceptEdits")
-	l.command.Args = append(l.command.Args, "--settings",
-		`{"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":true}}`)
-	l.command.Env = []string{"CLAUDE_CODE_DISABLE_CRON=1"} // a schedule would end with the session
-	// A rule in the owner's or the project's settings could let a command out of
-	// the sandbox without a question. The guard is asked first, see guard.
+	l.command.Args = append(l.command.Args, "--settings", workSettings, "--tools", workTools, "--append-system-prompt", workHint)
+	// Claude remembers the hosts that were allowed, and a rule in the owner's or
+	// the project's settings could let a command out of the sandbox, all without a
+	// question. The guard is asked first, see guard.
 	l.initialize["hooks"] = map[string]any{"PreToolUse": []any{map[string]any{
-		"matcher":         "Bash|Edit|MultiEdit|Write|NotebookEdit|WebFetch",
+		"matcher":         "Bash|Edit|Write|NotebookEdit|WebFetch|mcp__.*",
 		"hookCallbackIds": []string{"guard"},
 		"onFailure":       "block",
 	}}}
@@ -183,7 +204,7 @@ func talk(o agent.Options) (launch, error) {
 	l.command.Args = append(l.command.Args,
 		"--tools", tools, "--allowedTools", strings.Join(allowed, ","),
 		"--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-		"--system-prompt-snapshot", "off") // a resumed conversation gets the new instructions
+		"--no-session-persistence") // other people speak in some of them
 	l.initialize["systemPrompt"] = o.Talk.System
 	return l, nil
 }

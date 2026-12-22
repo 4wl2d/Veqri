@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/veqri/veqri/internal/core"
 	"github.com/veqri/veqri/internal/proto"
@@ -26,11 +24,10 @@ const (
 	retryOpen = time.Minute      // the same while somebody looks
 	placeAge  = time.Hour        // a position older than this is asked for again
 	stateKey  = "weather"
-	cityPath  = "weather/city"
 	placeStep = 0.05 // degrees, about 5 km: a smaller move does not change the weather
 )
 
-// place is where a forecast is for. Name is empty for the owner's position.
+// place is where a forecast is for. Name is empty for the position of the phone.
 type place struct {
 	Name string  `json:"name,omitempty"`
 	Lat  float64 `json:"lat"`
@@ -43,10 +40,8 @@ func (p place) near(other place) bool {
 
 // state is kept in kv, so the weather is there right after a start.
 type state struct {
-	Here *report `json:"here,omitempty"` // the last known position, or City
-	Last *place  `json:"last,omitempty"`
-	City *place  `json:"city,omitempty"` // the last city asked for by voice
-	Town *report `json:"town,omitempty"` // the forecast for City
+	Here *report `json:"here,omitempty"`
+	Last *place  `json:"last,omitempty"` // where the phone was, or a city the owner named instead
 }
 
 // Phone is what the weather needs from the phone.
@@ -66,12 +61,11 @@ type Module struct {
 	loading chan struct{} // held by the one refresh that runs
 	wake    chan struct{} // a screen wants newer weather
 
-	mu       sync.Mutex
-	state    state
-	loaded   bool
-	tried    time.Time
-	failure  error // of the last refresh
-	wantTown bool
+	mu      sync.Mutex
+	state   state
+	loaded  bool
+	tried   time.Time
+	failure error // of the last refresh
 }
 
 func New(st *store.Store, bus core.Bus, settings core.Settings, phone Phone, log *slog.Logger) *Module {
@@ -121,7 +115,7 @@ func (m *Module) update(ctx context.Context, change func(*state)) {
 	if err != nil {
 		m.log.Warn("save the weather", "error", err)
 	}
-	for _, topic := range []string{"now", "modules", "view:weather", "view:" + cityPath} {
+	for _, topic := range []string{"now", "modules", "view:weather"} {
 		m.bus.Changed(topic)
 	}
 }
@@ -149,17 +143,10 @@ func (m *Module) renew(ctx context.Context, wait time.Duration) {
 	now := m.get(ctx)
 	m.mu.Lock()
 	here := (now.Here == nil || now.Here.age() >= fresh) && time.Since(m.tried) >= wait
-	town := m.wantTown && now.City != nil
-	m.wantTown = false
 	if here {
 		m.tried = time.Now()
 	}
 	m.mu.Unlock()
-	if town {
-		if _, err := m.town(ctx, *now.City); err != nil && ctx.Err() == nil {
-			m.log.Info("the weather is not available", "error", err)
-		}
-	}
 	if !here {
 		return
 	}
@@ -186,7 +173,7 @@ func (m *Module) poke() {
 var errNoPlace = errors.New("the owner's place is not known")
 
 // refresh loads the report for the owner's place: where the phone is, where it
-// was, or the city named by voice.
+// was, or the city that the owner named.
 func (m *Module) refresh(ctx context.Context) (*report, error) {
 	select {
 	case m.loading <- struct{}{}:
@@ -201,8 +188,6 @@ func (m *Module) refresh(ctx context.Context) (*report, error) {
 		m.update(ctx, func(s *state) { s.Last = where })
 	} else if now.Last != nil {
 		where = now.Last
-	} else if now.City != nil {
-		where = now.City
 	} else {
 		return nil, errNoPlace
 	}
@@ -215,22 +200,6 @@ func (m *Module) refresh(ctx context.Context) (*report, error) {
 		return nil, err
 	}
 	m.update(ctx, func(s *state) { s.Here = got })
-	return got, nil
-}
-
-// town loads the forecast for a named place and remembers it as the city. It is
-// the owner's place too while no other is known.
-func (m *Module) town(ctx context.Context, where place) (*report, error) {
-	got, err := m.service.forecast(ctx, where)
-	if err != nil {
-		return nil, err
-	}
-	m.update(ctx, func(s *state) {
-		s.City, s.Town = &where, got
-		if s.Last == nil {
-			s.Here = got
-		}
-	})
 	return got, nil
 }
 
@@ -269,16 +238,12 @@ func (m *Module) Home(ctx context.Context, now *proto.Now) {
 }
 
 func (m *Module) View(ctx context.Context, path string) (proto.View, error) {
+	if path != "weather" {
+		return proto.View{}, proto.Fail(proto.NotFound, m.text("Такого экрана нет", "There is no such screen"))
+	}
 	view := proto.View{Path: path, Title: m.text("Погода", "Weather"), Talk: m.text("назовите город", "name a city")}
-	now := m.get(ctx)
-	var got *report
-	switch {
-	case path == "weather" && now.Here != nil:
-		got = now.Here
-		if now.City != nil && got.Place.Name == "" {
-			view.Rows = []proto.Row{{ID: "city", Title: now.City.Name, Open: cityPath}}
-		}
-	case path == "weather":
+	here := m.get(ctx).Here
+	if here == nil {
 		m.mu.Lock()
 		failure := m.failure
 		m.mu.Unlock()
@@ -288,60 +253,20 @@ func (m *Module) View(ctx context.Context, path string) (proto.View, error) {
 		}
 		m.poke()
 		return view, nil
-	case path == cityPath && now.Town != nil:
-		got = now.Town
-	default:
-		return proto.View{}, proto.Fail(proto.NotFound, m.text("Такого экрана нет", "There is no such screen"))
 	}
-	if got.age() >= fresh {
-		m.mu.Lock()
-		m.wantTown = m.wantTown || path == cityPath
-		m.mu.Unlock()
+	if here.age() >= fresh {
 		m.poke()
 	}
-	if got.Place.Name != "" {
-		view.Title = got.Place.Name
+	if here.Place.Name != "" {
+		view.Title = here.Place.Name
 	}
-	view.Status = m.text("данные от ", "as of ") + got.FetchedAt.In(m.settings.Zone()).Format("15:04")
-	view.Body = got.describe(m.settings.Get().Lang, time.Now())
+	view.Status = m.text("данные от ", "as of ") + here.FetchedAt.In(m.settings.Zone()).Format("15:04")
+	view.Body = here.describe(m.settings.Get().Lang, time.Now())
 	return view, nil
 }
 
 func (m *Module) Act(context.Context, proto.ViewAct) (proto.Outcome, error) {
 	return proto.Outcome{}, proto.Fail(proto.BadRequest, m.text("Здесь так нельзя", "This does not work here"))
-}
-
-func (m *Module) Talk(ctx context.Context, _ proto.VoiceContext, spoken string) (proto.VoiceResult, error) {
-	name := cityName(spoken)
-	if name == "" {
-		return proto.VoiceResult{Text: spoken, Open: &proto.Link{Screen: proto.ScreenView, ID: "weather"}}, nil
-	}
-	where, err := m.service.city(ctx, name, m.settings.Get().Lang)
-	if err != nil {
-		return proto.VoiceResult{}, m.problem(err)
-	}
-	if _, err := m.town(ctx, where); err != nil {
-		return proto.VoiceResult{}, m.problem(err)
-	}
-	return proto.VoiceResult{Text: spoken, Open: &proto.Link{Screen: proto.ScreenView, ID: cityPath}}, nil
-}
-
-// notCity are the words around the name of a city.
-var notCity = strings.Fields("какая какой сейчас сегодня завтра будет покажи скажи а погода погоду прогноз в во на для " +
-	"what is what's the weather forecast in for at now today tomorrow show like")
-
-// cityName leaves only the name in "какая погода в Казани?". Inside the name
-// such a word belongs to it, and maps write that with hyphens: "Ростов-на-Дону".
-func cityName(spoken string) string {
-	words := strings.FieldsFunc(spoken, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(".,!?«»\"", r) })
-	around := func(word string) bool { return slices.Contains(notCity, strings.ToLower(word)) }
-	for len(words) > 0 && around(words[0]) {
-		words = words[1:]
-	}
-	for len(words) > 0 && around(words[len(words)-1]) {
-		words = words[:len(words)-1]
-	}
-	return strings.ReplaceAll(strings.Join(words, " "), " на ", "-на-")
 }
 
 func (m *Module) Tools() []core.Tool {
@@ -366,6 +291,9 @@ func (m *Module) tool(ctx context.Context, args json.RawMessage) (core.ToolResul
 		if where, err = m.service.city(ctx, city, lang); err == nil {
 			got, err = m.service.forecast(ctx, where)
 		}
+		if err == nil {
+			m.stay(ctx, got)
+		}
 	} else if got = m.get(ctx).Here; got == nil || got.age() >= fresh {
 		got, err = m.refresh(ctx)
 	}
@@ -377,6 +305,13 @@ func (m *Module) tool(ctx context.Context, args json.RawMessage) (core.ToolResul
 		name = "where the owner is"
 	}
 	return core.ToolResult{Text: name + ", as of " + got.FetchedAt.In(m.settings.Zone()).Format("15:04") + "\n" + got.describe(lang, time.Now())}, nil
+}
+
+// stay takes a named city for the owner's place while the phone tells no better.
+func (m *Module) stay(ctx context.Context, city *report) {
+	if last := m.get(ctx).Last; last == nil || last.Name != "" {
+		m.update(ctx, func(s *state) { s.Last, s.Here = &city.Place, city })
+	}
 }
 
 func round(value float64, digits int) float64 {
