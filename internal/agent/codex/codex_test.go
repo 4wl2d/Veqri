@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -279,6 +280,25 @@ func TestCallTool(t *testing.T) {
 	}
 	if _, err := p.CallTool(t.Context(), "codex_apps", "calendar.late", nil); err == nil {
 		t.Error("a closed provider called a tool")
+	}
+}
+
+// A tool of the owner's own servers works outside the sandbox, so the card has to
+// say what it would change.
+func TestToolQuestion(t *testing.T) {
+	var params requestParams
+	if err := json.Unmarshal([]byte(`{"serverName":"desk","mode":"form","message":"Allow the desk MCP server to run tool \"edit\"?",
+		"_meta":{"tool_name":"edit","tool_params":{"path":"notes.txt","new":"Lamp: teal","dry_run":false}},
+		"requestedSchema":{"type":"object","properties":{}}}`), &params); err != nil {
+		t.Fatal(err)
+	}
+	r := (&session{}).describeRequest("mcpServer/elicitation/request", params)
+	if want := "desk: edit\ndry_run: false\nnew: Lamp: teal\npath: notes.txt"; r == nil || r.Detail != want || !r.Risky {
+		t.Errorf("the card says %+v", r)
+	}
+	params.Meta.Tool = ""
+	if r := (&session{}).describeRequest("mcpServer/elicitation/request", params); r.Detail != "desk\n"+params.Message {
+		t.Errorf("without details the card says %q", r.Detail)
 	}
 }
 

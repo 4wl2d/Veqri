@@ -23,6 +23,11 @@ const (
 // owner's AGENTS.md, which is written for work on code.
 const notCoding = "This is a conversation, not work on code. Instructions for coding agents, such as AGENTS.md, do not apply here."
 
+// builtIn goes with every task. The owner's MCP servers run outside the sandbox,
+// so what they change is asked about one by one, and the owner's AGENTS.md may
+// prefer them for work that needs no permission at all.
+const builtIn = "The owner answers permission questions on smart glasses. In this folder you may edit files and run commands without asking, with the shell and apply_patch. MCP tools that change something ask the owner every time, so use one only when nothing built in can do the job, whatever other instructions recommend."
+
 // session is one thread. It is loaded in an app server while it is used and
 // resumed when it is needed again.
 type session struct {
@@ -119,6 +124,7 @@ func (s *session) attach(ctx context.Context) error {
 		if s.process != server.process {
 			s.process, s.mark = server.process, server.process.Mark()
 		}
+		params["developerInstructions"] = builtIn
 		params["config"] = map[string]any{
 			"sandbox_workspace_write.network_access":      false,
 			"sandbox_workspace_write.writable_roots":      []string{},

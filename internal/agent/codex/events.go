@@ -3,6 +3,7 @@ package codex
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -311,7 +312,11 @@ type requestParams struct {
 	Server  string `json:"serverName"`
 	Message string `json:"message"`
 	Mode    string `json:"mode"`
-	Schema  struct {
+	Meta    struct {
+		Tool   string         `json:"tool_name"`
+		Params map[string]any `json:"tool_params"`
+	} `json:"_meta"`
+	Schema struct {
 		Required []string `json:"required"`
 	} `json:"requestedSchema"`
 }
@@ -405,7 +410,7 @@ func (s *session) describeRequest(method string, params requestParams) *openRequ
 			return nil // there is no form to fill in on the glasses
 		}
 		return &openRequest{
-			AgentRequest: cli.NewRequest(proto.AgentRequest{Kind: proto.RequestOther, Detail: params.Server + "\n" + params.Message, Risky: true}),
+			AgentRequest: cli.NewRequest(proto.AgentRequest{Kind: proto.RequestOther, Detail: params.toolCall(), Risky: true}),
 			reply: func(choice string, _ []proto.QuestionAnswer) any {
 				switch {
 				case allows(choice):
@@ -418,6 +423,23 @@ func (s *session) describeRequest(method string, params requestParams) *openRequ
 		}
 	}
 	return nil
+}
+
+// toolCall tells what a tool of an MCP server is about to do.
+func (p requestParams) toolCall() string {
+	if p.Meta.Tool == "" {
+		return p.Server + "\n" + p.Message
+	}
+	lines := []string{p.Server + ": " + p.Meta.Tool}
+	for _, name := range slices.Sorted(maps.Keys(p.Meta.Params)) {
+		value, isText := p.Meta.Params[name].(string)
+		if !isText {
+			raw, _ := json.Marshal(p.Meta.Params[name])
+			value = string(raw)
+		}
+		lines = append(lines, name+": "+value)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s *session) commandRequest(params requestParams) *proto.AgentRequest {
