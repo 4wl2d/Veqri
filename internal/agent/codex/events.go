@@ -214,7 +214,11 @@ func (s *session) ended(i item) {
 		s.grants.Ended(cli.Unwrap(i.Command))
 	}
 	if i.Status == "declined" || i.Type == "mcpToolCall" && i.Status == "failed" && i.Result == nil {
-		return // the owner refused, so it did not run
+		// The owner refused, so it did not run and must not look as if it did.
+		if s.running && len(s.steps) == 0 {
+			s.events.Put(agent.Event{Kind: agent.EventActivity})
+		}
+		return
 	}
 	step := describe(i, s.options.Dir)
 	for _, text := range step.texts {

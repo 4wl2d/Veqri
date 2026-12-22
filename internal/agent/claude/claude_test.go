@@ -82,7 +82,7 @@ func TestWork(t *testing.T) {
 	clitest.Answer(t, s, r, agent.ChoiceDeny)
 
 	done, before := clitest.Next(t, s, soon, agent.EventDone)
-	if got, want := clitest.Lines(before), []string{"delta The lamp is teal.", "message The lamp is teal."}; !slices.Equal(got, want) {
+	if got, want := clitest.Lines(before), []string{"activity", "delta The lamp is teal.", "message The lamp is teal."}; !slices.Equal(got, want) {
 		t.Errorf("events = %q\nwant %q", got, want)
 	}
 	if done.Text != "The lamp is teal." {

@@ -93,7 +93,7 @@ type EventKind string
 
 const (
 	EventThread   EventKind = "thread"   // Text: Session.Thread
-	EventActivity EventKind = "activity" // Text: what it does right now
+	EventActivity EventKind = "activity" // Text: what it does right now, empty while it thinks
 	EventLog      EventKind = "log"      // Log, Text: a finished step
 	EventDelta    EventKind = "delta"    // Text: more of the current answer
 	EventMessage  EventKind = "message"  // Text: one whole message of the answer

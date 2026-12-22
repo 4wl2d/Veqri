@@ -78,7 +78,12 @@ func TestWork(t *testing.T) {
 	clitest.Answer(t, s, brew.Request, agent.ChoiceSession)
 
 	clitest.Answer(t, s, next(proto.RequestCommand, "git push origin HEAD", true), agent.ChoiceDeny)
-	clitest.Answer(t, s, next(proto.RequestEdit, "/work/desk/colour.txt", true), agent.ChoiceOnce)
+	desk, before := clitest.Next(t, s, soon, agent.EventRequest)
+	expect(t, before, "activity", "activity edit /work/desk/colour.txt") // a refused push does not go on
+	if r := desk.Request; r.Kind != proto.RequestEdit || r.Detail != "/work/desk/colour.txt" || !r.Risky {
+		t.Errorf("request = %+v", r)
+	}
+	clitest.Answer(t, s, desk.Request, agent.ChoiceOnce)
 	clitest.Answer(t, s, next(proto.RequestNetwork, "network", true), agent.ChoiceOnce)
 	question := next(proto.RequestQuestion, "Which?", false)
 	clitest.Answer(t, s, question, agent.ChoiceAnswer, clitest.Answers(question, "1")...)
