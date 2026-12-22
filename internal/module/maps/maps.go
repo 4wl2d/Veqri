@@ -597,10 +597,12 @@ func (m *Module) toView(ctx context.Context, view proto.View, wanted string, by 
 	if err != nil {
 		return m.blindView(view, err)
 	}
-	view.Actions = slices.Insert(view.Actions, 0, proto.Action{ID: "start", Label: m.text("Начать", "Start")})
+	// The marker stands on the first of them, and a tap starts the guidance.
+	first := []proto.Action{{ID: "start", Label: m.text("Начать", "Start")}}
 	if t.others {
-		view.Rows = []proto.Row{{ID: "others", Title: m.text("Другие места", "Other places"), Open: "maps/find/" + wanted}}
+		first = append(first, proto.Action{ID: "others", Label: m.text("Другие места", "Other places")})
 	}
+	view.Actions = append(first, view.Actions...)
 	view.Empty, view.Body = "", m.describe(t)
 	return view
 }
@@ -690,6 +692,8 @@ func (m *Module) Act(ctx context.Context, act proto.ViewAct) (proto.Outcome, err
 			return proto.Outcome{}, err
 		}
 		return proto.Outcome{Open: "maps/go"}, nil
+	case ok && act.Action == "others":
+		return proto.Outcome{Open: "maps/find/" + wanted}, nil
 	case ok && (next == foot || next == bike || next == car):
 		m.choose(act.Path, next)
 		m.bus.Changed("view:" + act.Path)
@@ -795,6 +799,13 @@ func (m *Module) routeTool(ctx context.Context, args json.RawMessage) (core.Tool
 	}
 	if strings.TrimSpace(in.To) == "" || !slices.Contains([]mode{foot, bike, car}, in.Mode) {
 		return core.ToolResult{}, errors.New("to is empty or the mode is not known")
+	}
+	// While a map is open the glasses app tells the position, also without the companion.
+	if _, err := m.position(ctx); errors.Is(err, errNoPosition) {
+		return core.ToolResult{
+			Text: "The position of the owner is not known yet. The way is opened on the glasses, where it shows as soon as the phone tells the position. A tap there starts the guidance.",
+			Open: &proto.Link{Screen: proto.ScreenView, ID: pathTo(in.Mode, in.To)},
+		}, nil
 	}
 	t, err := m.begin(ctx, in.To, in.Mode)
 	if err != nil {

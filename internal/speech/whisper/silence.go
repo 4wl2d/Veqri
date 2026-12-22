@@ -8,9 +8,9 @@ import (
 	"unicode"
 )
 
-// Captions of films that Whisper hears in knocks and rustling, too. Nobody says one
-// of them and nothing else.
-var caption = regexp.MustCompile(`^((продолжение следует ?)+|субтитры \pL+ dimatorzok|редактор субтитров .*корректор .*)$`)
+// Captions of films and single letters that Whisper hears in knocks and rustling, too.
+// Nobody says one of them and nothing else.
+var caption = regexp.MustCompile(`^(\pL|(продолжение следует ?)+|субтитры \pL+ dimatorzok|редактор субтитров .*корректор .*)$`)
 
 // What Whisper says when nobody speaks: it learned from films and videos.
 var invented = regexp.MustCompile(`^(субтитры|редактор субтитров|корректор |` +

@@ -58,6 +58,8 @@ func TestInventedText(t *testing.T) {
 		{"speech", spoken, "Спасибо.", "Спасибо."},
 		{"quiet speech", voice(2, 0.04), "Спасибо.", "Спасибо."},
 		{"speech", spoken, " [BLANK_AUDIO]", ""},
+		{"rustling", spoken, " А.", ""},
+		{"a number", spoken, "5", "5"},
 		{"speech", spoken, "(смех)", ""},
 		{"speech", spoken, " .", ""},
 		{"speech", spoken, "Функция main() (в файле main.go)", "Функция main() (в файле main.go)"},

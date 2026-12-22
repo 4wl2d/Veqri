@@ -421,6 +421,26 @@ func TestWithoutPosition(t *testing.T) {
 	})
 }
 
+func TestRouteToolWithoutPosition(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := setup(t, nil)
+		tools := f.Tools()
+		start := tools[slices.IndexFunc(tools, func(tool core.Tool) bool { return tool.Name == "route_start" })]
+		result, err := start.Call(t.Context(), json.RawMessage(`{"to":"аптека рядом","mode":"bike"}`))
+		if err != nil || result.Open == nil || result.Open.ID != "maps/bike/аптека рядом" || !strings.Contains(result.Text, "not known yet") {
+			t.Fatalf("result = %+v, %v", result, err)
+		}
+		// Opening the screen brings the position, and the way is there.
+		f.view(t, result.Open.ID)
+		if err := f.Signal(t.Context(), proto.ViewSignal{Path: result.Open.ID, Location: proto.Location{Lat: town.Lat, Lon: town.Lon}}); err != nil {
+			t.Fatal(err)
+		}
+		if view := f.view(t, result.Open.ID); len(view.Actions) == 0 || view.Actions[0].ID != "start" {
+			t.Fatalf("with a position: %+v", view)
+		}
+	})
+}
+
 func TestFavourites(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := setup(t, nil)
@@ -468,8 +488,11 @@ func TestOpenedFromAnotherModule(t *testing.T) {
 			t.Fatalf("view = %+v", view)
 		}
 		view := f.view(t, "maps/to/Библиотека")
-		if !strings.Contains(view.Body, "1 км") || len(view.Rows) != 1 || view.Rows[0].Open != "maps/find/Библиотека" {
+		if !strings.Contains(view.Body, "1 км") || len(view.Rows) != 0 || view.Actions[0].ID != "start" || view.Actions[1].ID != "others" {
 			t.Fatalf("the nearest place of this name is not first: %+v", view)
+		}
+		if outcome, err := f.Act(t.Context(), proto.ViewAct{Path: view.Path, Action: "others"}); err != nil || outcome.Open != "maps/find/Библиотека" {
+			t.Fatalf("other places: %+v, %v", outcome, err)
 		}
 		if view = f.view(t, "maps/to/https://meet.example/abc"); !strings.Contains(view.Empty, "Не нашёл") {
 			t.Fatalf("a place that is not on the map: %+v", view)
