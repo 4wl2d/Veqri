@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,7 +98,15 @@ func same(r *proto.AgentRequest) string { return string(r.Kind) + "\n" + r.Detai
 
 // Cover reports whether the owner has already allowed this.
 func (g *Grants) Cover(r *proto.AgentRequest) bool {
-	return !r.Risky && g.session[same(r)] || g.turn[same(r)+"\n"+r.Reason]
+	return !r.Risky && g.session[same(r)] || g.turn[same(r)+"\n"+r.Reason] || g.shown(r)
+}
+
+// shown reports whether the request is for a host that stood in the command the
+// owner has just allowed.
+func (g *Grants) shown(r *proto.AgentRequest) bool {
+	command := same(&proto.AgentRequest{Kind: proto.RequestCommand, Detail: r.Reason})
+	return r.Kind == proto.RequestNetwork && (g.turn[command] || g.session[command]) &&
+		regexp.MustCompile(`(^|[^\w.-])`+regexp.QuoteMeta(r.Detail)+`($|[^\w.-])`).MatchString(r.Reason)
 }
 
 // Add keeps the choice. A command opens many connections to one host, so a host
@@ -109,11 +118,16 @@ func (g *Grants) Add(r *proto.AgentRequest, choice string) {
 			g.session = map[string]bool{}
 		}
 		g.session[same(r)] = true
-	case choice == agent.ChoiceOnce && r.Kind == proto.RequestNetwork:
+	case choice == agent.ChoiceOnce:
 		if g.turn == nil {
 			g.turn = map[string]bool{}
 		}
-		g.turn[same(r)+"\n"+r.Reason] = true
+		switch r.Kind {
+		case proto.RequestNetwork:
+			g.turn[same(r)+"\n"+r.Reason] = true
+		case proto.RequestCommand:
+			g.turn[same(r)] = true // for shown; the command itself is asked about again
+		}
 	}
 }
 

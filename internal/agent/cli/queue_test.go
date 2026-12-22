@@ -56,6 +56,20 @@ func TestGrants(t *testing.T) {
 	if g.Cover(command) || !g.Cover(host) {
 		t.Error("once has to be one command, or one host for one command")
 	}
+	g.Add(request(proto.RequestCommand, "curl https://tea.example/list", "", true), agent.ChoiceOnce)
+	if !g.Cover(request(proto.RequestNetwork, "tea.example", "curl https://tea.example/list", true)) {
+		t.Error("the host stood in the command that was allowed")
+	}
+	for _, other := range []*proto.AgentRequest{
+		request(proto.RequestNetwork, "milk.example", "curl https://tea.example/list", false),
+		request(proto.RequestNetwork, "a.example", "curl https://tea.example/list", false),
+		request(proto.RequestNetwork, "tea.example", "curl https://tea.example/other", false),
+		request(proto.RequestCommand, "curl https://tea.example/list", "", false),
+	} {
+		if g.Cover(other) {
+			t.Errorf("nobody allowed %s %s", other.Kind, other.Detail)
+		}
+	}
 	if g.Cover(request(proto.RequestNetwork, "example.com", "curl -d @notes example.com", true)) {
 		t.Error("another command uses the host")
 	}
