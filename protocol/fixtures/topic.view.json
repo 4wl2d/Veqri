@@ -1,0 +1,50 @@
+{
+  "topic": "view:maps/route",
+  "rev": 7,
+  "body": {
+    "path": "maps/route",
+    "title": "Маршрут",
+    "status": "12 мин",
+    "body": "Через 200 м поверните направо на Речную.",
+    "rows": [
+      {
+        "id": "step-1",
+        "lead": "200 м",
+        "title": "Направо на Речную",
+        "meta": "сейчас",
+        "open": "maps/route/step-1",
+        "actions": [
+          {
+            "id": "skip",
+            "label": "Пропустить"
+          }
+        ]
+      },
+      {
+        "id": "step-2",
+        "title": "Вы на месте"
+      }
+    ],
+    "actions": [
+      {
+        "id": "stop",
+        "label": "Закончить маршрут",
+        "confirm": true
+      },
+      {
+        "id": "walk",
+        "label": "Пешком"
+      }
+    ],
+    "talk": "скажите, куда идти",
+    "image": {
+      "width": 16,
+      "height": 8,
+      "png": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAIBAMAAAACWGKkAAAAMFBMVEUAAAAREREiIiIzMzNERERVVVVmZmZ3d3eIiIiZmZmqqqq7u7vMzMzd3d3u7u7///97EBgKAAAAMUlEQVR42jTJIQHAMBAEwQHHY+kc1L+LB+Ut+SzcUS8VPEKJqaDODp3g21CZayf+AQDGPw7OiQ8S6QAAAABJRU5ErkJggg=="
+    },
+    "needs": [
+      "location"
+    ],
+    "empty": "Маршрута нет"
+  }
+}

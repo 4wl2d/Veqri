@@ -1,0 +1,25 @@
+{
+  "event": "plan",
+  "body": {
+    "plan": {
+      "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000050",
+      "title": "Claude → Маяк",
+      "text": "Почини падение при запуске без сети и добавь тест",
+      "detail": "Новая задача",
+      "confirm": "auto",
+      "countdown": 3,
+      "choices": [
+        {
+          "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000020",
+          "label": "Маяк"
+        },
+        {
+          "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000021",
+          "label": "orbit-site"
+        }
+      ],
+      "choice": "6f1c2d3e-4b5a-4c6d-8e7f-000000000020",
+      "risky": true
+    }
+  }
+}

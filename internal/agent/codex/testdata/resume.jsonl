@@ -1,0 +1,35 @@
+{"in": {"id": "$c25", "method": "initialize", "params": {"clientInfo": {"name": "veqri"}, "capabilities": {"experimentalApi": true}}}}
+{"out": {"id": "$c25", "result": {"userAgent": "codex/0.179.0"}}}
+{"in": {"method": "initialized"}}
+{"out": {"method": "remoteControl/status/changed", "params": {"status": "disabled"}}}
+{"in": {"id": "$c26", "method": "config/read", "params": {}}}
+{"out": {"id": "$c26", "result": {"config": {"approval_policy": "never", "sandbox_mode": "danger-full-access", "mcp_servers": {"desk": {"command": "desk"}}}}}}
+{"in": {"id": "$c27", "method": "thread/resume", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "excludeTurns": true, "sandbox": "workspace-write"}}}
+{"out": {"id": "$c27", "error": {"code": -32600, "message": "session 01a00000-0000-7000-8000-000000000001 is archived; unarchive it"}}}
+{"in": {"id": "$c28", "method": "thread/unarchive", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c28", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}}}}
+{"in": {"id": "$c29", "method": "thread/resume", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "excludeTurns": true, "sandbox": "workspace-write"}}}
+{"out": {"id": "$c29", "error": {"code": -32600, "message": "thread 01a00000-0000-7000-8000-000000000001 is closing; retry thread/resume after the thread is closed"}}}
+{"in": {"id": "$c30", "method": "thread/resume", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "excludeTurns": true, "sandbox": "workspace-write"}}}
+{"out": {"id": "$c30", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"in": {"id": "$c31", "method": "turn/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "input": [{"type": "text", "text": "Go on"}], "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"out": {"id": "$c31", "result": {"turn": {"id": "t1", "status": "inProgress"}}}}
+{"out": {"method": "thread/status/changed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "status": {"type": "active"}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1", "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Done."}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1", "status": "completed", "error": null}}, "emittedAtMs": 1}}
+{"in": {"id": "$c32", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c32", "result": {"status": "unsubscribed"}}}
+{"out": {"method": "thread/closed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}, "emittedAtMs": 1}}
+{"in": {"id": "$c33", "method": "thread/resume", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "excludeTurns": true, "sandbox": "workspace-write"}}}
+{"out": {"id": "$c33", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"in": {"id": "$c34", "method": "turn/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "input": [{"type": "text", "text": "And on"}], "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"out": {"id": "$c34", "result": {"turn": {"id": "t2", "status": "inProgress"}}}}
+{"out": {"method": "thread/status/changed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "status": {"type": "active"}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t2", "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Done again."}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t2", "status": "completed", "error": null}}, "emittedAtMs": 1}}
+{"in": {"id": "$c35", "method": "thread/backgroundTerminals/clean", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c35", "result": {}}}
+{"in": {"id": "$c36", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c36", "result": {}}}

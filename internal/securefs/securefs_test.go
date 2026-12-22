@@ -50,13 +50,7 @@ func TestEnsurePrivateFileRejectsMissingAndNonRegularPaths(t *testing.T) {
 	}
 }
 
-func TestEnsurePrivateTreeIfExistsAllowsMissingTree(t *testing.T) {
-	if err := EnsurePrivateTreeIfExists(filepath.Join(t.TempDir(), "missing")); err != nil {
-		t.Fatalf("EnsurePrivateTreeIfExists(missing): %v", err)
-	}
-}
-
-func TestPrivateFileWritersCreateReplaceAndExclude(t *testing.T) {
+func TestWritePrivateFileCreatesAndReplaces(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "private.json")
 	if err := WritePrivateFile(path, []byte("one")); err != nil {
@@ -67,17 +61,6 @@ func TestPrivateFileWritersCreateReplaceAndExclude(t *testing.T) {
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "two" {
 		t.Fatalf("private contents = %q, error=%v", got, err)
-	}
-
-	exclusive := filepath.Join(root, "new.json")
-	if err := WriteNewPrivateFile(exclusive, []byte("durable")); err != nil {
-		t.Fatalf("WriteNewPrivateFile(): %v", err)
-	}
-	if err := WriteNewPrivateFile(exclusive, []byte("replacement")); !errors.Is(err, os.ErrExist) {
-		t.Fatalf("second WriteNewPrivateFile() error = %v, want os.ErrExist", err)
-	}
-	if got, err := os.ReadFile(exclusive); err != nil || string(got) != "durable" {
-		t.Fatalf("exclusive contents = %q, error=%v", got, err)
 	}
 }
 

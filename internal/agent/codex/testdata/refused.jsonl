@@ -1,0 +1,30 @@
+{"in": {"id": "$c37", "method": "initialize", "params": {"clientInfo": {"name": "veqri"}, "capabilities": {"experimentalApi": true}}}}
+{"out": {"id": "$c37", "result": {"userAgent": "codex/0.179.0"}}}
+{"in": {"method": "initialized"}}
+{"out": {"method": "remoteControl/status/changed", "params": {"status": "disabled"}}}
+{"in": {"id": "$c38", "method": "config/read", "params": {}}}
+{"out": {"id": "$c38", "result": {"config": {"approval_policy": "never", "sandbox_mode": "danger-full-access", "mcp_servers": {"desk": {"command": "desk"}}}}}}
+{"in": {"id": "$c39", "method": "thread/resume", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "excludeTurns": true, "sandbox": "workspace-write"}}}
+{"out": {"id": "$c39", "error": {"code": -32600, "message": "no rollout found for thread id 01a00000-0000-7000-8000-000000000001"}}}
+{"in": {"id": "$c40", "method": "thread/resume", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "excludeTurns": true, "sandbox": "workspace-write"}}}
+{"out": {"id": "$c40", "error": {"code": -32600, "message": "the thread already has an active writer"}}}
+{"in": {"id": "$c41", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": []}}}}
+{"out": {"id": "$c41", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"in": {"id": "$c42", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c42", "result": {}}}
+{"in": {"id": "$c43", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": []}}}}
+{"out": {"id": "$c43", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "dangerFullAccess"}}}}
+{"in": {"id": "$c44", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c44", "result": {}}}
+{"in": {"id": "$c45", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": []}}}}
+{"out": {"id": "$c45", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "workspaceWrite", "networkAccess": true}}}}
+{"in": {"id": "$c46", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c46", "result": {}}}
+{"in": {"id": "$c47", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": []}}}}
+{"out": {"id": "$c47", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp", "/work/desk"], "sandbox": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"in": {"id": "$c48", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c48", "result": {}}}
+{"in": {"id": "$c49", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": []}}}}
+{"out": {"id": "$c49", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"in": {"id": "$c50", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c50", "result": {}}}

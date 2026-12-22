@@ -1,0 +1,36 @@
+{
+  "topic": "listen",
+  "rev": 7,
+  "body": {
+    "active": true,
+    "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000060",
+    "startedAt": "2026-12-22T06:54:07.12Z",
+    "translate": true,
+    "captions": [
+      {
+        "id": "c1",
+        "who": "other",
+        "text": "Could you send the draft tomorrow?",
+        "translation": "Сможете прислать черновик завтра?",
+        "final": true
+      },
+      {
+        "id": "c2",
+        "who": "you",
+        "text": "Да, пришлю утром.",
+        "final": true
+      },
+      {
+        "id": "c3",
+        "who": "unknown",
+        "text": "И ещё",
+        "final": false
+      }
+    ],
+    "hint": {
+      "id": "h1",
+      "kind": "reply",
+      "text": "Уточните, к какому часу нужен черновик"
+    }
+  }
+}

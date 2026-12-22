@@ -1,0 +1,38 @@
+{
+  "topic": "modules",
+  "rev": 7,
+  "body": {
+    "modules": [
+      {
+        "id": "agents",
+        "title": "Агенты",
+        "screen": "agents",
+        "glance": "2 работают",
+        "badge": 1
+      },
+      {
+        "id": "calendar",
+        "title": "Календарь",
+        "screen": "calendar",
+        "glance": "3 дела"
+      },
+      {
+        "id": "chat",
+        "title": "Чат",
+        "screen": "chat"
+      },
+      {
+        "id": "listen",
+        "title": "Разговор",
+        "screen": "listen"
+      },
+      {
+        "id": "messages",
+        "title": "Сообщения",
+        "screen": "view",
+        "glance": "3",
+        "badge": 3
+      }
+    ]
+  }
+}

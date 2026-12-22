@@ -1,0 +1,72 @@
+{
+  "topic": "task:6f1c2d3e-4b5a-4c6d-8e7f-000000000010",
+  "rev": 7,
+  "body": {
+    "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000010",
+    "agent": "claude",
+    "projectId": "6f1c2d3e-4b5a-4c6d-8e7f-000000000020",
+    "project": "Маяк",
+    "title": "Почини падение при запуске без сети",
+    "state": "waiting",
+    "activity": "Ждёт ответа на вопрос",
+    "createdAt": "2026-12-22T06:54:07.12Z",
+    "updatedAt": "2026-12-22T07:02:41.905Z",
+    "log": [],
+    "request": {
+      "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000041",
+      "taskId": "6f1c2d3e-4b5a-4c6d-8e7f-000000000010",
+      "kind": "question",
+      "title": "Claude спрашивает",
+      "detail": "Какой порядок загрузки оставить?",
+      "risky": false,
+      "choices": [
+        {
+          "key": "answer",
+          "label": "Ответить",
+          "allows": true
+        },
+        {
+          "key": "deny",
+          "label": "Не отвечать",
+          "allows": false
+        }
+      ],
+      "questions": [
+        {
+          "id": "order",
+          "text": "Какой порядок загрузки оставить?",
+          "options": [
+            {
+              "key": "cache",
+              "label": "Сначала сохранённое"
+            },
+            {
+              "key": "network",
+              "label": "Сначала сеть"
+            }
+          ],
+          "free": true,
+          "multi": false
+        },
+        {
+          "id": "targets",
+          "text": "Где проверить?",
+          "options": [
+            {
+              "key": "phone",
+              "label": "Телефон"
+            },
+            {
+              "key": "tablet",
+              "label": "Планшет"
+            }
+          ],
+          "free": false,
+          "multi": true
+        }
+      ],
+      "createdAt": "2026-12-22T07:02:41.905Z"
+    },
+    "waitingRequests": 1
+  }
+}

@@ -84,49 +84,6 @@ func EnsurePrivateFileIfExists(path string) error {
 	return err
 }
 
-// EnsurePrivateTreeIfExists repairs an application-owned artifact directory
-// and every directory/file below it. Missing trees are left missing. Symlinks
-// and other non-regular entries fail closed instead of redirecting chmod or
-// read/write operations outside the private tree.
-func EnsurePrivateTreeIfExists(root string) error {
-	if root == "" {
-		return errors.New("private tree path is required")
-	}
-	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("inspect private tree %q: %w", root, err)
-	}
-	if err := EnsurePrivateDir(root); err != nil {
-		return err
-	}
-	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if path == root {
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("private tree entry %q is a symlink", path)
-		}
-		if entry.IsDir() {
-			return EnsurePrivateDir(path)
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return fmt.Errorf("inspect private tree entry %q: %w", path, err)
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("private tree entry %q is not a regular file", path)
-		}
-		if err := EnsurePrivateFile(path); err != nil {
-			return fmt.Errorf("secure private tree entry %q: %w", path, err)
-		}
-		return nil
-	})
-}
-
 // CreateOrSecurePrivateFile creates path without truncation when it does not
 // exist, or repairs the permissions of the existing regular file.
 func CreateOrSecurePrivateFile(path string) error {
@@ -171,9 +128,7 @@ func ReadPrivateFile(path string) ([]byte, error) {
 	return contents, nil
 }
 
-// WritePrivateFile securely creates or replaces the contents of path. Callers
-// that require exclusive creation and durability should use
-// WriteNewPrivateFile.
+// WritePrivateFile securely creates or replaces the contents of path.
 func WritePrivateFile(path string, data []byte) error {
 	file, err := openPrivateFile(path, os.O_WRONLY|os.O_CREATE, PrivateFileMode)
 	if err != nil {
@@ -198,46 +153,6 @@ func WritePrivateFile(path string, data []byte) error {
 		return fmt.Errorf("close private file %q: %w", path, err)
 	}
 	closed = true
-	return nil
-}
-
-// WriteNewPrivateFile exclusively creates and durably writes path. A partial
-// file is removed when writing or syncing fails before close.
-func WriteNewPrivateFile(path string, data []byte) error {
-	if path == "" {
-		return errors.New("private file path is required")
-	}
-	file, err := openPrivateFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, PrivateFileMode)
-	if err != nil {
-		return fmt.Errorf("create private file %q: %w", path, err)
-	}
-	closed := false
-	success := false
-	defer func() {
-		if !closed {
-			_ = file.Close()
-		}
-		if !success {
-			_ = os.Remove(path)
-		}
-	}()
-	if err := enforceFileMode(file, PrivateFileMode); err != nil {
-		return fmt.Errorf("secure private file %q: %w", path, err)
-	}
-	if _, err := file.Write(data); err != nil {
-		return fmt.Errorf("write private file %q: %w", path, err)
-	}
-	if err := file.Sync(); err != nil {
-		return fmt.Errorf("sync private file %q: %w", path, err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close private file %q: %w", path, err)
-	}
-	closed = true
-	if err := SyncDir(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("sync private file directory %q: %w", filepath.Dir(path), err)
-	}
-	success = true
 	return nil
 }
 

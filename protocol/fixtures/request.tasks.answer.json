@@ -1,0 +1,21 @@
+{
+  "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000001",
+  "op": "tasks.answer",
+  "body": {
+    "requestId": "6f1c2d3e-4b5a-4c6d-8e7f-000000000041",
+    "choice": "answer",
+    "answers": [
+      {
+        "id": "order",
+        "text": "Сначала сохранённое, потом сеть"
+      },
+      {
+        "id": "targets",
+        "options": [
+          "phone",
+          "tablet"
+        ]
+      }
+    ]
+  }
+}

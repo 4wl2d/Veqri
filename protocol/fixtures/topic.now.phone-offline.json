@@ -1,0 +1,15 @@
+{
+  "topic": "now",
+  "rev": 7,
+  "body": {
+    "weather": {
+      "temp": 4,
+      "text": "ясно",
+      "at": "2026-12-22T07:02:41.905Z"
+    },
+    "phone": {
+      "online": false
+    },
+    "attention": []
+  }
+}

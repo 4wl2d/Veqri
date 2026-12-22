@@ -15,12 +15,6 @@ import (
 const (
 	DevelopmentVersion = "0.1.0-dev"
 	Unknown            = "unknown"
-
-	VersionEnvironment   = "VEQRI_VERSION"
-	CommitEnvironment    = "VEQRI_COMMIT"
-	BuildTimeEnvironment = "VEQRI_BUILD_TIME"
-
-	packagePath = "github.com/veqri/veqri/internal/buildinfo"
 )
 
 var (
@@ -77,45 +71,11 @@ func Current() (Info, error) {
 	return Parse(version, commit, buildTime)
 }
 
-// Validate reports whether the identity is either the exact development
-// identity or a complete, valid release identity.
-func (i Info) Validate() error {
-	_, err := Parse(i.Version, i.Commit, i.BuildTime)
-	return err
-}
-
 // IsDevelopment reports whether all three fields match the development
 // identity. A development version mixed with release metadata is not a
-// development build and is rejected by Validate.
+// development build and is rejected by Parse.
 func (i Info) IsDevelopment() bool {
 	return i == Development()
-}
-
-// PlatformVersion returns the numeric MAJOR.MINOR.PATCH portion suitable for
-// platform metadata fields that cannot represent SemVer prerelease or build
-// identifiers. Invalid versions return an empty string.
-func (i Info) PlatformVersion() string {
-	if !validBareSemVer(i.Version) {
-		return ""
-	}
-	if index := strings.IndexAny(i.Version, "-+"); index >= 0 {
-		return i.Version[:index]
-	}
-	return i.Version
-}
-
-// LDFlags returns one validated linker-flag value that can be passed as the
-// argument to `go build -ldflags` or Wails' `-ldflags` option.
-func (i Info) LDFlags() (string, error) {
-	normalized, err := Parse(i.Version, i.Commit, i.BuildTime)
-	if err != nil {
-		return "", err
-	}
-	return strings.Join([]string{
-		"-X=" + packagePath + ".version=" + normalized.Version,
-		"-X=" + packagePath + ".commit=" + normalized.Commit,
-		"-X=" + packagePath + ".buildTime=" + normalized.BuildTime,
-	}, " "), nil
 }
 
 func validBareSemVer(value string) bool {

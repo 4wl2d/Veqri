@@ -1,0 +1,15 @@
+{
+  "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000001",
+  "op": "view.signal",
+  "body": {
+    "path": "maps/route",
+    "location": {
+      "lat": 59.9386,
+      "lon": 30.3141,
+      "accuracy": 12.5,
+      "heading": 271.5,
+      "speed": 1.4,
+      "at": "2026-12-22T07:02:41.905Z"
+    }
+  }
+}

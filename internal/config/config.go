@@ -1,195 +1,107 @@
+// Package config reads ~/.veqri/config.json. Every setting has a default, so
+// the file is optional. The owner's preferences live in the database.
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
-	"time"
-
-	"github.com/veqri/veqri/internal/managedcore"
 )
 
 type Config struct {
-	Address               string
-	DataDir               string
-	DatabasePath          string
-	AuthToken             string
-	TLSCertFile           string
-	TLSKeyFile            string
-	LogLevel              string
-	RetentionDays         int
-	TranscriptRetention   bool
-	WebhookSecret         string
-	SlackSigningSecret    string
-	MattermostToken       string
-	WebhookSecretRef      string
-	SlackSigningSecretRef string
-	MattermostTokenRef    string
-	RemoteAgentEndpoint   string
-	RemoteAgentTokenRef   string
-	RemoteAgentID         string
-	StdioAgentCommand     string
-	StdioAgentArgs        []string
-	StdioAgentID          string
-	STTProvider           string
-	TTSProvider           string
-	MediaTransport        string
-	ManagedCoreOwnerToken string
-	WorkerCount           int
-	ShutdownTimeout       time.Duration
+	// Home is the folder with everything the core stores.
+	Home string `json:"-"`
+	// Listen is the loopback address of the core.
+	Listen string `json:"listen"`
+	// Hostname names this computer on the private network. The glasses app is
+	// built for one address, so it should not change afterwards.
+	Hostname string `json:"hostname"`
+	// Programs that are not on PATH, as absolute paths.
+	Codex   string `json:"codex"`
+	Claude  string `json:"claude"`
+	Whisper string `json:"whisper"`
+	// Model is a whisper.cpp model file. "veqri model install" fetches the default.
+	Model string `json:"model"`
 }
 
-func Load() (Config, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Config{}, fmt.Errorf("resolve home directory: %w", err)
+var hostname = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// Load reads the configuration from home. An empty home is $VEQRI_HOME, or
+// ~/.veqri without it.
+func Load(home string) (Config, error) {
+	if home == "" {
+		home = os.Getenv("VEQRI_HOME")
 	}
-	dataDir := env("VEQRI_DATA_DIR", filepath.Join(home, ".veqri"))
-	retentionDays, err := envInt("VEQRI_RETENTION_DAYS", 30)
-	if err != nil {
-		return Config{}, err
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return Config{}, fmt.Errorf("find the home folder: %w", err)
+		}
+		home = filepath.Join(user, ".veqri")
 	}
-	transcriptRetention, err := envBool("VEQRI_TRANSCRIPT_RETENTION", true)
-	if err != nil {
-		return Config{}, err
-	}
-	workerCount, err := envInt("VEQRI_WORKERS", 4)
-	if err != nil {
-		return Config{}, err
-	}
-	stdioArgs, err := envStringList("VEQRI_STDIO_AGENT_ARGS_JSON")
+	home, err := filepath.Abs(home)
 	if err != nil {
 		return Config{}, err
 	}
-	cfg := Config{
-		Address:               env("VEQRI_ADDR", "127.0.0.1:7342"),
-		DataDir:               dataDir,
-		DatabasePath:          env("VEQRI_DATABASE", filepath.Join(dataDir, "veqri.db")),
-		AuthToken:             os.Getenv("VEQRI_AUTH_TOKEN"),
-		TLSCertFile:           os.Getenv("VEQRI_TLS_CERT_FILE"),
-		TLSKeyFile:            os.Getenv("VEQRI_TLS_KEY_FILE"),
-		LogLevel:              env("VEQRI_LOG_LEVEL", "info"),
-		RetentionDays:         retentionDays,
-		TranscriptRetention:   transcriptRetention,
-		WebhookSecret:         os.Getenv("VEQRI_GENERIC_WEBHOOK_SECRET"),
-		SlackSigningSecret:    os.Getenv("VEQRI_SLACK_SIGNING_SECRET"),
-		MattermostToken:       os.Getenv("VEQRI_MATTERMOST_OUTGOING_TOKEN"),
-		WebhookSecretRef:      os.Getenv("VEQRI_GENERIC_WEBHOOK_SECRET_REF"),
-		SlackSigningSecretRef: os.Getenv("VEQRI_SLACK_SIGNING_SECRET_REF"),
-		MattermostTokenRef:    os.Getenv("VEQRI_MATTERMOST_TOKEN_REF"),
-		RemoteAgentEndpoint:   os.Getenv("VEQRI_REMOTE_AGENT_ENDPOINT"),
-		RemoteAgentTokenRef:   os.Getenv("VEQRI_REMOTE_AGENT_TOKEN_REF"),
-		RemoteAgentID:         env("VEQRI_REMOTE_AGENT_ID", "external.remote"),
-		StdioAgentCommand:     os.Getenv("VEQRI_STDIO_AGENT_COMMAND"),
-		StdioAgentArgs:        stdioArgs,
-		StdioAgentID:          env("VEQRI_STDIO_AGENT_ID", "external.stdio"),
-		STTProvider:           env("VEQRI_STT_PROVIDER", "mock"),
-		TTSProvider:           env("VEQRI_TTS_PROVIDER", "mock"),
-		MediaTransport:        env("VEQRI_MEDIA_TRANSPORT", "simulated"),
-		ManagedCoreOwnerToken: os.Getenv(managedcore.OwnerTokenEnvironment),
-		WorkerCount:           workerCount,
-		ShutdownTimeout:       10 * time.Second,
+	c := Config{Home: home, Listen: "127.0.0.1:7420", Hostname: "veqri"}
+	c.Model = filepath.Join(c.Models(), "ggml-large-v3-turbo-q5_0.bin")
+	path := File(home)
+	text, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return c, nil
 	}
-	if err := cfg.Validate(); err != nil {
+	if err != nil {
 		return Config{}, err
 	}
-	return cfg, nil
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&c); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return Config{}, fmt.Errorf("%s: only one JSON object is expected", path)
+	}
+	if err := c.check(); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
 }
 
-func (c Config) Validate() error {
-	if c.RetentionDays < 0 {
-		return errors.New("VEQRI_RETENTION_DAYS cannot be negative")
-	}
-	if c.WorkerCount < 1 || c.WorkerCount > 32 {
-		return errors.New("VEQRI_WORKERS must be between 1 and 32")
-	}
-	if c.ManagedCoreOwnerToken != "" && len(c.ManagedCoreOwnerToken) < 32 {
-		return fmt.Errorf("%s must contain at least 32 characters", managedcore.OwnerTokenEnvironment)
-	}
-	host, _, err := net.SplitHostPort(c.Address)
+// File is where Load looks for the configuration.
+func File(home string) string { return filepath.Join(home, "config.json") }
+
+func (c Config) check() error {
+	host, port, err := net.SplitHostPort(c.Listen)
 	if err != nil {
-		return fmt.Errorf("invalid VEQRI_ADDR: %w", err)
+		return fmt.Errorf("listen: %w", err)
 	}
-	if !isLoopback(host) && (c.TLSCertFile == "" || c.TLSKeyFile == "") {
-		return errors.New("non-loopback VEQRI_ADDR requires VEQRI_TLS_CERT_FILE and VEQRI_TLS_KEY_FILE")
+	// Other devices come through the private network, which has HTTPS.
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("listen: %q is not a loopback address such as 127.0.0.1", host)
 	}
-	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
-		return errors.New("TLS certificate and key must be configured together")
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return fmt.Errorf("listen: %q is not a port", port)
 	}
-	if (c.STTProvider != "" && c.STTProvider != "mock") ||
-		(c.TTSProvider != "" && c.TTSProvider != "mock") ||
-		(c.MediaTransport != "" && c.MediaTransport != "simulated") {
-		return errors.New("this build supports VEQRI_STT_PROVIDER=mock, VEQRI_TTS_PROVIDER=mock, and VEQRI_MEDIA_TRANSPORT=simulated only")
+	if !hostname.MatchString(c.Hostname) {
+		return fmt.Errorf("hostname: %q may hold only small letters, digits and dashes", c.Hostname)
 	}
-	if (c.RemoteAgentEndpoint == "") != (c.RemoteAgentTokenRef == "") {
-		return errors.New("VEQRI_REMOTE_AGENT_ENDPOINT and VEQRI_REMOTE_AGENT_TOKEN_REF must be configured together")
-	}
-	if c.StdioAgentCommand == "" && len(c.StdioAgentArgs) > 0 {
-		return errors.New("VEQRI_STDIO_AGENT_ARGS_JSON requires VEQRI_STDIO_AGENT_COMMAND")
-	}
-	for label, pair := range map[string][2]string{
-		"generic webhook": {c.WebhookSecret, c.WebhookSecretRef},
-		"Slack signing":   {c.SlackSigningSecret, c.SlackSigningSecretRef},
-		"Mattermost":      {c.MattermostToken, c.MattermostTokenRef},
-	} {
-		if pair[0] != "" && pair[1] != "" {
-			return fmt.Errorf("%s secret must use either a direct development value or a reference, not both", label)
+	for name, path := range map[string]string{"codex": c.Codex, "claude": c.Claude, "whisper": c.Whisper, "model": c.Model} {
+		if path != "" && !filepath.IsAbs(path) {
+			return fmt.Errorf("%s: %q is not an absolute path", name, path)
 		}
 	}
 	return nil
 }
 
-func isLoopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-func env(name, fallback string) string {
-	if value := os.Getenv(name); value != "" {
-		return value
-	}
-	return fallback
-}
-
-func envInt(name string, fallback int) (int, error) {
-	value := os.Getenv(name)
-	if value == "" {
-		return fallback, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil {
-		return 0, fmt.Errorf("%s must be an integer: %w", name, err)
-	}
-	return parsed, nil
-}
-
-func envBool(name string, fallback bool) (bool, error) {
-	value := os.Getenv(name)
-	if value == "" {
-		return fallback, nil
-	}
-	parsed, err := strconv.ParseBool(value)
-	if err != nil {
-		return false, fmt.Errorf("%s must be true or false: %w", name, err)
-	}
-	return parsed, nil
-}
-
-func envStringList(name string) ([]string, error) {
-	value := os.Getenv(name)
-	if value == "" {
-		return nil, nil
-	}
-	var result []string
-	if err := json.Unmarshal([]byte(value), &result); err != nil {
-		return nil, fmt.Errorf("%s must be a JSON string array: %w", name, err)
-	}
-	return result, nil
-}
+func (c Config) Database() string { return filepath.Join(c.Home, "veqri.db") }
+func (c Config) Models() string   { return filepath.Join(c.Home, "models") }
+func (c Config) Tailnet() string  { return filepath.Join(c.Home, "tailnet") }
+func (c Config) Logs() string     { return filepath.Join(c.Home, "logs") }

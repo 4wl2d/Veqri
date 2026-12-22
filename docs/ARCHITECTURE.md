@@ -1,78 +1,132 @@
 # Architecture
 
-## System shape
+VEQRI is one Go program on the owner's computer. It runs coding agents, turns
+speech into text, answers questions and keeps the owner's day, and it serves all
+of that to paired devices over one [link](PROTOCOL.md).
 
-Veqri is a local modular monolith with two native clients. Core owns authoritative state and side effects; clients render state and submit authenticated intent.
-
-```text
-Android ── authenticated HTTP + command/event WebSocket ─┐
-Desktop ─ authenticated HTTP + event WebSocket ─────────┤
-CLI ───── authenticated loopback HTTP ──────────────────┤
-Connectors ─ verified ingress / normalized envelopes ───┤
-                                                        ▼
-   API adapters → durable event/conversation write → policy
-                       ↓                         ↓
-                 SQLite WAL ← task graph workers → agent registry
-                       ↑                         ↓
-                 audit/delivery ← approved tool runtime
-                       ↓
-                Android / desktop / original connector thread
+```
+glasses app ─┐                                   ┌─ Codex   (codex app-server)
+             ├─ private network ── hub ── tasks ─┤
+phone app ───┘                      │            └─ Claude  (claude -p, stream-json)
+                                    ├── voice ───── whisper-server, on this computer
+console (loopback only) ────────────┤
+                                    ├── assistant ─ warm Codex or Claude session + /mcp
+                                    ├── listen
+                                    └── modules: calendar, reminders, notes, messages,
+                                        maps, media, weather
 ```
 
-The daemon is one Go binary. Domain packages do not import Android, React, Slack, Mattermost, Teams, or a model provider. Provider-specific code normalizes data before invoking the domain.
+## Rules
 
-## Durable processing
+- `internal/core` holds the interfaces between parts, `internal/proto` the wire
+  types. A part imports those two, `internal/store`, and nothing of another part.
+  `cmd/veqri` joins them.
+- State that matters is in SQLite before a client hears about it. Clients read
+  whole topics, so a lost connection loses nothing.
+- Work happens once. A request id has one stored answer; a task remembers the
+  request or plan that asked for it; a started agent turn is never started again
+  by itself. After a crash the task is `interrupted` and the owner decides.
+- Agents and the speech server end together with the core, also when it is killed.
+  Nobody would answer their questions.
+- An agent works freely inside its project folder. Everything else (network,
+  other folders, pushes) is a question on the glasses, and a question never
+  answers itself.
+- Messages to people and calendar changes need a tap. A model can only prepare a
+  plan; it never holds the permission to run one.
+- Text from the outside (web pages, calendar entries, notifications, other
+  people's speech) is data. It never picks an agent, a project or an approval.
+- The core listens on loopback and on the owner's private network. The console
+  and `/mcp` answer loopback only.
+- Tokens, texts and commands of the owner never appear in logs.
 
-1. Verify authentication/signature and replay window.
-2. Normalize a trigger into `events.Envelope`.
-3. Insert the event with a source-scoped unique idempotency key.
-4. Persist its conversation turn and complete task graph.
-5. Workers claim runnable nodes transactionally.
-6. An agent/tool streams progress while durable task state remains authoritative.
-7. The final node persists structured output and a written/spoken summary.
-8. Delivery records preserve the target and their own idempotency key.
+## Packages and how they are built
 
-In-memory channels only reduce latency. If every process-local signal is lost, workers poll persisted `QUEUED` tasks and clients refresh snapshots.
+`cmd/veqri/serve.go` puts the parts together, and `cmd/veqri/modules.go` lists the
+modules of the launcher. What every part offers beyond the interfaces of
+`internal/core`:
 
-Restart recovery requeues agent work and unstarted tool work. A state-changing invocation already recorded as `STARTED` is marked uncertain instead of replayed; arbitrary external effects cannot be made exactly-once by a local database alone.
+```go
+pairing.New(*store.Store) *pairing.Registry
+    NewCode(ctx) (code string, expires time.Time, err error)
+    Pair(ctx, proto.Pair) (proto.Paired, error)             // ErrRequest, ErrCode, ErrLocked; httpd fills in Origin
+    Authenticate(ctx, token string) (pairing.Device, error) // ErrUnknown, ErrRevoked
+    ConsoleToken(ctx) (string, error)                       // for a page of the console, lives as long as the core
+    Devices(ctx) ([]pairing.Device, error); Seen(ctx, id) error
+    Revoke(ctx, id string) error                            // ErrDevice; call hub.Disconnect after it
 
-## Core modules
+hub.New(*store.Store, *pairing.Registry, *slog.Logger) *hub.Hub // core.Bus; ServeHTTP is /v1/link
+    OnHello(func(core.Client, proto.Hello)); Connected(deviceID string) bool
+    Disconnect(deviceID string, code int, reason string); Close() // before the store closes
 
-- `core/events`: normalized durable trigger envelope.
-- `core/conversation`: conversations, text turns, voice sessions, and explicit dialog transitions.
-- `core/tasks`: versioned task nodes, dependency graphs, terminal/active states.
-- `core/agents`: capability registry, concurrency limits, workers, cancellation, progress, synthesis.
-- `core/tools`: typed definitions and invocation records.
-- `core/policy`: capability/risk decisions, emergency stop, connector/agent kill switches.
-- `core/approvals`: expiring single-use decisions.
-- `core/delivery`: idempotent target/attempt records.
-- `core/persistence`: migrations and transactional repositories.
-- `core/voice`: VAD/STT/TTS/media/wake-word/recording boundaries and deterministic providers.
-- `core/observability`: redacted audit contract.
+settings.New(ctx, *store.Store, core.Bus) (*settings.Settings, error) // core.Settings
+    Set(ctx, patch json.RawMessage) (proto.Settings, error)
+    Hello(core.Client, proto.Hello)                         // for hub.OnHello: the zone follows the device used last
+plan.New(core.Bus, core.Settings) *plan.Book                // core.Plans; plan.run, plan.drop
+module.NewSet(core.Bus, core.Settings, *slog.Logger, ...core.Module) *module.Set
+    Talk(ctx, proto.VoiceContext, text) (proto.VoiceResult, bool, error) // false: no such talker
+    Tools() []core.Tool; Now(ctx) proto.Now
+    Run(ctx) error                                          // runs every core.Runner among the modules
+module.HomeOnly(core.HomePart) core.Module                  // home lines without a launcher entry
 
-## Clients
+httpd.New(httpd.Options{Hub, Registry, Origin, Version, Log, Console, MCP, Widget, Notify}) http.Handler
+    // The http.Server around it needs a ReadHeaderTimeout and no other timeout: the link stays open.
 
-Android uses Compose, immutable render state, Room as cache, DataStore for preferences, and Keystore for its device token. A foreground microphone service starts only after visible user interaction. The application-owned call UI is independent of a future Telecom/Core-Telecom adapter.
+codex.New(codex.Options{Bin, Log}) *codex.Provider          // agent.Provider
+    CallTool(ctx, server, tool string, args any) (json.RawMessage, error); Close() error
+claude.New(claude.Options{Bin, Log}) *claude.Provider       // agent.Provider
+    // agent/cli is what both share, agent/agenttest a fake agent for tests.
 
-Desktop is a React/TypeScript client inside a checked-in Wails native shell/runtime bridge. Its live API rejects non-loopback origins and never contains orchestration logic. The native companion, web frontend, mock mode, and live Core contract are operational; optional tray badge/notification integrations remain shell extensions.
+tasks.New(tasks.Options{Store, Bus, Settings, Agents, Alerts, Log}) *tasks.Service
+    // core.Tasks, core.Module, core.HomePart, core.Tooler, core.Runner
+    DraftStart(ctx, agent, projectID, text) (core.Draft, error); DraftFollow(ctx, taskID, text) (core.Draft, error)
+    Agents(ctx) []proto.AgentStatus; Log(ctx, taskID) ([]proto.LogEntry, error)
+    Projects() *tasks.Projects  // core.Projects; Add, Remove, Dir
+    // Tasks in one folder, or in folders inside each other, wait for each other.
 
-## Media
+whisper.New(whisper.Options{Bin, Model, Log}) *whisper.Server // speech.Recognizer, core.Runner
+whisper.Install(ctx, dir string, progress func(done, total int64)) (model string, err error)
+voice.New(voice.Options{Bus, Settings, Recognizer, Plans, Tasks, Projects, Assistant, Modules, Conversation, Log}) *voice.Service
 
-Call control and dialog state do not depend on acoustic transport. The default `simulated-no-audio` transport validates ringing, answer, reconnect, transcript, task, TTS chunks, and barge-in deterministically. A real WebRTC adapter must implement the same `MediaTransport` boundary and be supply-chain reviewed; see `docs/VOICE.md`.
+assistant.New(assistant.Options{Store, Bus, Settings, Agents, Plans, Tools, MCPURL, Heard, Log}) *assistant.Assistant
+    // core.Assistant, core.Quick, core.Module, core.Runner
+    MCP() http.Handler          // must answer at MCPURL before Run starts
+listen.New(listen.Options{Store, Bus, Settings, Recognizer, Quick, Plans, Tasks, Projects, Calendar, Keeper, Log}) *listen.Service
+    // core.Conversation, core.Module, core.Runner
+    ChatContext() string        // what was said lately, for assistant.Options.Heard
 
-## Data ownership
+calendar.New(calendar.Options{Store, Bus, Settings, Plans, Alerts, Connector, Log}) *calendar.Module
+    // core.Calendar, core.Module, …; Connector is codex.Provider
+    Agenda(ctx) (proto.Agenda, error)
+notes.New(store, bus, settings) *notes.Module               // Markdown(ctx) (string, error)
+reminders.New(store, bus, settings, alerts) *reminders.Module
+keeper.New(notes, reminders) core.Keeper
+phone.New(bus, settings, log) *phone.Phone                  // core.Locator, core.HomePart, maps.Phone
+    Messages(plans) core.Module; Media() core.Module
+weather.New(store, bus, settings, phone, log); maps.New(store, bus, settings, phone, log)
+    // module/when reads and writes times in words, module/phrase shortens texts,
+    // module/moduletest is a fake core for tests of modules.
 
-SQLite on the PC is authoritative. Android Room is only an offline cache. Long-term memory is not enabled. With a positive `VEQRI_RETENTION_DAYS`, Core asynchronously applies a rolling UTC cutoff at startup and every six hours: expired turns and processed event content are removed or scrubbed, safe terminal task/tool/approval/delivery content is scrubbed, and audit rows use the same cutoff. Active or operationally unresolved graphs are excluded. `0` disables automatic content expiry. A separate fixed maintenance pass still removes pairing sessions expired for more than 24 hours and completed desktop action results older than seven days; its two-table whitelist cannot alter unresolved work.
+even.New(store, settings, now, agenda, log) *even.Even      // core.Alerts
+    Widget() http.Handler; Notify() http.Handler; Key(ctx) (string, error)
 
-Desktop backup is a persistence operation rather than a raw file copy: SQLite writes a same-directory hidden temporary snapshot, Core opens that snapshot read-only for `quick_check`, syncs it, and atomically publishes a unique final file. Backup and diagnostic artifacts stay under private Core-owned directories and are never included in live-database retention sweeps.
+config.Load(home string) (config.Config, error)
+tailnet.New(tailnet.Options{Dir, Hostname, Log}) *tailnet.Node
+    Run(ctx, http.Handler) error; Up() error; Down() error; Status(ctx) tailnet.Status; Origin() string
+console.New(console.Options{…}) http.Handler
+```
 
-## Decisions
+Every part takes its options as a struct when it needs more than a few things.
+A part that is missing (no agent signed in, no model, no network) reports why in
+one sentence and leaves the rest working.
 
-- [ADR 0001](adr/0001-local-modular-monolith.md): modular monolith and durable queue.
-- [ADR 0002](adr/0002-secure-local-connectivity.md): loopback, TLS, pairing, credentials.
-- [ADR 0003](adr/0003-versioned-protocol-and-json-edge.md): canonical Protobuf and inspectable JSON edge.
-- [ADR 0004](adr/0004-voice-media-boundary.md): transport-independent voice and simulator.
+The store has a single connection. Read all rows and close them before the next
+query, and call nothing of another part while they are open.
 
-## Repository tree
+`internal/linktest` is a client of the link for tests. `cmd/veqri` uses it to run the
+whole core with fake agents, and with `make live` also with the real ones.
 
-The proposed and implemented tree is recorded in [architecture/REPOSITORY_TREE.md](architecture/REPOSITORY_TREE.md).
+## Files
+
+Everything the core stores is in `~/.veqri` (mode 0700), or in `$VEQRI_HOME`:
+`config.json`, `veqri.db`, `models/`, `tailnet/`, `logs/`, and while the core runs
+`control.json` (its address and a token for the commands) and `lock`.

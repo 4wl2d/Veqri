@@ -29,8 +29,8 @@ func TestPrivatePermissionsAreExactAndRepairLoosePaths(t *testing.T) {
 	assertMode(t, file, PrivateFileMode)
 
 	written := filepath.Join(directory, "written")
-	if err := WriteNewPrivateFile(written, []byte("secret")); err != nil {
-		t.Fatalf("WriteNewPrivateFile(): %v", err)
+	if err := WritePrivateFile(written, []byte("secret")); err != nil {
+		t.Fatalf("WritePrivateFile(): %v", err)
 	}
 	assertMode(t, written, PrivateFileMode)
 }
@@ -72,42 +72,6 @@ func TestPrivatePathsRejectSymlinksWithoutChangingTargets(t *testing.T) {
 		t.Fatalf("symlink target contents = %q, error=%v", contents, err)
 	}
 	assertMode(t, targetFile, 0o644)
-}
-
-func TestPrivateTreeRepairsExistingArtifactModes(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "artifacts")
-	nested := filepath.Join(root, "nested")
-	if err := os.MkdirAll(nested, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	artifact := filepath.Join(nested, "legacy.db")
-	if err := os.WriteFile(artifact, []byte("legacy"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := EnsurePrivateTreeIfExists(root); err != nil {
-		t.Fatalf("EnsurePrivateTreeIfExists(): %v", err)
-	}
-	assertMode(t, root, PrivateDirMode)
-	assertMode(t, nested, PrivateDirMode)
-	assertMode(t, artifact, PrivateFileMode)
-}
-
-func TestPrivateTreeRejectsNestedSymlink(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "artifacts")
-	if err := os.Mkdir(root, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(t.TempDir(), "outside")
-	if err := os.WriteFile(target, []byte("outside"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, filepath.Join(root, "redirect")); err != nil {
-		t.Fatal(err)
-	}
-	if err := EnsurePrivateTreeIfExists(root); err == nil {
-		t.Fatal("EnsurePrivateTreeIfExists accepted a nested symlink")
-	}
-	assertMode(t, target, 0o644)
 }
 
 func assertMode(t *testing.T, path string, want os.FileMode) {

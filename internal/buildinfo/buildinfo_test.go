@@ -39,9 +39,6 @@ func TestParseReleaseNormalizesBuildTime(t *testing.T) {
 	if info.IsDevelopment() {
 		t.Fatal("release identity reported development")
 	}
-	if err := info.Validate(); err != nil {
-		t.Fatalf("Validate(): %v", err)
-	}
 }
 
 func TestParseRejectsIncompleteOrInvalidReleaseMetadata(t *testing.T) {
@@ -65,9 +62,6 @@ func TestParseRejectsIncompleteOrInvalidReleaseMetadata(t *testing.T) {
 			if _, err := Parse(info.Version, info.Commit, info.BuildTime); err == nil {
 				t.Fatalf("Parse(%+v) unexpectedly succeeded", info)
 			}
-			if err := info.Validate(); err == nil {
-				t.Fatalf("Validate(%+v) unexpectedly succeeded", info)
-			}
 		})
 	}
 }
@@ -78,38 +72,5 @@ func TestCurrentRejectsInvalidLinkerMetadata(t *testing.T) {
 	version, commit, buildTime = "1.2", commit40, "2026-07-14T12:34:56Z"
 	if _, err := Current(); err == nil {
 		t.Fatal("Current() accepted invalid linker metadata")
-	}
-}
-
-func TestPlatformVersion(t *testing.T) {
-	tests := map[string]string{
-		DevelopmentVersion:       "0.1.0",
-		"1.2.3":                  "1.2.3",
-		"1.2.3-rc.1":             "1.2.3",
-		"1.2.3-rc.1+build.7":     "1.2.3",
-		"1.2":                    "",
-		"not-a-semantic-version": "",
-	}
-	for versionValue, want := range tests {
-		if got := (Info{Version: versionValue}).PlatformVersion(); got != want {
-			t.Errorf("PlatformVersion(%q) = %q, want %q", versionValue, got, want)
-		}
-	}
-}
-
-func TestLDFlagsAreNormalizedAndComplete(t *testing.T) {
-	info := Info{Version: "1.2.3", Commit: commit40, BuildTime: "2026-07-14T14:34:56.987+02:00"}
-	flags, err := info.LDFlags()
-	if err != nil {
-		t.Fatalf("LDFlags(): %v", err)
-	}
-	want := "-X=" + packagePath + ".version=1.2.3 " +
-		"-X=" + packagePath + ".commit=" + commit40 + " " +
-		"-X=" + packagePath + ".buildTime=2026-07-14T12:34:56Z"
-	if flags != want {
-		t.Fatalf("LDFlags() = %q, want %q", flags, want)
-	}
-	if _, err := (Info{Version: "1.2.3", Commit: Unknown, BuildTime: Unknown}).LDFlags(); err == nil {
-		t.Fatal("LDFlags() accepted incomplete release metadata")
 	}
 }

@@ -1,0 +1,14 @@
+{"in": {"type": "control_request", "request_id": "$start", "request": {"subtype": "initialize", "systemPrompt": "Be brief."}}}
+{"out": {"type": "control_response", "response": {"subtype": "success", "request_id": "$start", "response": {"output_style": "default", "claude_code_version": "2.1.311", "current_permission_mode": "dontAsk", "session_state": "idle"}}, "pending_permission_requests": []}}
+{"in": {"type": "user", "uuid": "$first", "message": {"role": "user", "content": "What is on my desk?"}}}
+{"out": {"type": "command_lifecycle", "command_uuid": "$first", "state": "queued", "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001"}}
+{"out": {"type": "command_lifecycle", "command_uuid": "$first", "state": "started", "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001"}}
+{"out": {"type": "system", "subtype": "init", "cwd": "/work/lamp", "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001", "tools": ["Bash"], "model": "claude-haiku-5-5", "permissionMode": "acceptEdits", "capabilities": ["interrupt_receipt_v1", "interrupt_cancel_queued_v1", "msg_lifecycle_v1"]}}
+{"out": {"type": "system", "subtype": "status", "status": "requesting", "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001"}}
+{"out": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "mcp__lamp__lamp_status", "input": {}}]}, "parent_tool_use_id": null, "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001"}}
+{"out": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "teal", "is_error": false}]}, "parent_tool_use_id": null, "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001"}}
+{"out": {"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "Read", "display_name": "Read", "input": {"file_path": "/etc/hosts"}, "tool_use_id": "t2"}}}
+{"in": {"type": "control_response", "response": {"subtype": "success", "request_id": "r1", "response": {"behavior": "deny"}}}}
+{"out": {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "A teal lamp."}}, "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001", "parent_tool_use_id": null}}
+{"out": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "A teal lamp."}]}, "parent_tool_use_id": null, "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001"}}
+{"out": {"type": "result", "subtype": "success", "is_error": false, "result": "A teal lamp.", "terminal_reason": "completed", "session_id": "0b0e7c52-6f0e-4a1e-9a53-1f1f6f1c0001"}}
