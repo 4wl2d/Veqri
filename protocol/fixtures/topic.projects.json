@@ -1,0 +1,35 @@
+{
+  "topic": "projects",
+  "rev": 7,
+  "body": {
+    "projects": [
+      {
+        "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000020",
+        "name": "Маяк",
+        "aliases": [
+          "маяк",
+          "mayak"
+        ],
+        "lastUsed": "2026-12-22T07:02:41.905Z"
+      },
+      {
+        "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000021",
+        "name": "orbit-site",
+        "aliases": []
+      }
+    ],
+    "agents": [
+      {
+        "id": "codex",
+        "label": "Codex",
+        "ready": true
+      },
+      {
+        "id": "claude",
+        "label": "Claude",
+        "ready": false,
+        "problem": "Войдите: выполните claude в терминале"
+      }
+    ]
+  }
+}

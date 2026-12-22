@@ -1,0 +1,7 @@
+{
+  "event": "speech.partial",
+  "body": {
+    "stream": 4,
+    "text": "Клод, почини падение при"
+  }
+}

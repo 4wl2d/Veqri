@@ -1,0 +1,21 @@
+{"in": {"id": "$c51", "method": "initialize", "params": {"clientInfo": {"name": "veqri"}, "capabilities": {"experimentalApi": true}}}}
+{"out": {"id": "$c51", "result": {"userAgent": "codex/0.179.0"}}}
+{"in": {"method": "initialized"}}
+{"out": {"method": "remoteControl/status/changed", "params": {"status": "disabled"}}}
+{"in": {"id": "$c52", "method": "config/read", "params": {}}}
+{"out": {"id": "$c52", "result": {"config": {"approval_policy": "never", "sandbox_mode": "danger-full-access", "mcp_servers": {"desk": {"command": "desk"}}}}}}
+{"in": {"id": "$c53", "method": "thread/start", "params": {"approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "read-only", "model": "gpt-6-luna", "baseInstructions": "Be brief.", "config": {"mcp_servers.desk.enabled": false, "web_search": "live", "mcp_servers.lamp": {"url": "http://127.0.0.1:1", "bearer_token_env_var": "VEQRI_MCP_TOKEN", "required": true}}, "ephemeral": true}}}
+{"out": {"id": "$c53", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": {"type": "readOnly", "networkAccess": false}}}}
+{"in": {"id": "$c54", "method": "turn/start", "params": {"approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "effort": "low", "model": "gpt-6-luna", "sandboxPolicy": {"type": "readOnly", "networkAccess": false}}}}
+{"out": {"id": "$c54", "result": {"turn": {"id": "t1"}}}}
+{"out": {"method": "turn/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "mcpToolCall", "id": "x", "server": "lamp", "tool": "lamp_status", "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "mcpToolCall", "id": "x", "server": "lamp", "tool": "lamp_status", "status": "completed"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "webSearch", "id": "y", "query": "", "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "webSearch", "id": "y", "query": "teal", "status": "completed"}}, "emittedAtMs": 1}}
+{"out": {"id": 1, "method": "item/fileChange/requestApproval", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "z"}}}
+{"in": {"id": 1, "error": {"code": -32601}}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Which lamp?", "delivery": "async", "questions": [{"title": "Which colour?", "options": ["red", "blue"]}]}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1", "status": "completed", "error": null}}, "emittedAtMs": 1}}
+{"in": {"id": "$c55", "method": "thread/unsubscribe", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"out": {"id": "$c55", "result": {}}}

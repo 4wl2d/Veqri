@@ -1,0 +1,12 @@
+{
+  "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000001",
+  "op": "settings.set",
+  "body": {
+    "lang": "en",
+    "speech": "ru",
+    "countdown": 5,
+    "brain": "claude",
+    "translateTo": "ru",
+    "hints": false
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "topic": "settings",
+  "rev": 7,
+  "body": {
+    "lang": "ru",
+    "speech": "auto",
+    "countdown": 3,
+    "brain": "auto",
+    "translateTo": "ru",
+    "hints": true
+  }
+}

@@ -1,0 +1,49 @@
+{"in": {"id": "$c1", "method": "initialize", "params": {"clientInfo": {"name": "veqri"}, "capabilities": {"experimentalApi": true}}}}
+{"out": {"id": "$c1", "result": {"userAgent": "codex/0.179.0"}}}
+{"in": {"method": "initialized"}}
+{"out": {"method": "remoteControl/status/changed", "params": {"status": "disabled"}}}
+{"in": {"id": "$c2", "method": "config/read", "params": {}}}
+{"out": {"id": "$c2", "result": {"config": {"approval_policy": "never", "sandbox_mode": "danger-full-access", "mcp_servers": {"desk": {"command": "desk"}}}}}}
+{"in": {"id": "$c3", "method": "thread/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write", "config": {"sandbox_workspace_write.network_access": false, "sandbox_workspace_write.writable_roots": [], "projects": {"/work/lamp": {"trust_level": "untrusted"}, "/work": {"trust_level": "untrusted"}, "/": {"trust_level": "untrusted"}}}}}}
+{"out": {"id": "$c3", "result": {"thread": {"id": "01a00000-0000-7000-8000-000000000001"}, "model": "gpt-6-luna", "approvalPolicy": "on-request", "approvalsReviewer": "user", "cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "sandbox": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"in": {"id": "$c4", "method": "turn/start", "params": {"cwd": "/work/lamp", "runtimeWorkspaceRoots": ["/work/lamp"], "approvalPolicy": "on-request", "approvalsReviewer": "user", "threadId": "01a00000-0000-7000-8000-000000000001", "input": [{"type": "text", "text": "Paint the lamp"}], "sandboxPolicy": {"type": "workspaceWrite", "networkAccess": false, "writableRoots": []}}}}
+{"out": {"id": "$c4", "result": {"turn": {"id": "t1", "status": "inProgress"}}}}
+{"out": {"method": "thread/status/changed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "status": {"type": "active"}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1", "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "something/new", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": [1]}}}
+{"out": {"id": 90, "method": "something/ask", "params": {"threadId": "01a00000-0000-7000-8000-000000000001"}}}
+{"in": {"id": 90, "error": {"code": -32601}}}
+{"out": {"id": 91, "method": "item/commandExecution/requestApproval", "params": {"threadId": "another", "command": "ls"}}}
+{"in": {"id": 91, "error": {"code": -32601}}}
+{"out": {"method": "turn/plan/updated", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "plan": [{"step": "Paint", "status": "inProgress"}, {"step": "Push", "status": "pending"}]}, "emittedAtMs": 1}}
+{"out": {"method": "turn/plan/updated", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "plan": [{"step": "Paint", "status": "completed"}, {"step": "Push", "status": "inProgress"}]}, "emittedAtMs": 1}}
+{"out": {"method": "item/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "fileChange", "id": "x1", "changes": [{"path": "/work/lamp/colour.txt", "kind": {"type": "add"}, "diff": "teal\n"}, {"path": "/work/lamp/old.txt", "kind": {"type": "delete"}, "diff": ""}], "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "fileChange", "id": "x1", "changes": [{"path": "/work/lamp/colour.txt", "kind": {"type": "add"}, "diff": "teal\n"}, {"path": "/work/lamp/old.txt", "kind": {"type": "delete"}, "diff": ""}], "status": "completed"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "commandExecution", "id": "x2", "command": "/bin/zsh -lc 'cat colour.txt'", "commandActions": [{"type": "read", "command": "cat colour.txt", "name": "colour.txt", "path": "/work/lamp/colour.txt"}], "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "commandExecution", "id": "x2", "command": "/bin/zsh -lc 'cat colour.txt'", "commandActions": [{"type": "read", "command": "cat colour.txt", "name": "colour.txt", "path": "/work/lamp/colour.txt"}], "status": "completed"}}, "emittedAtMs": 1}}
+{"out": {"id": 1, "method": "item/commandExecution/requestApproval", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "b1", "kind": "command", "command": "/bin/zsh -lc 'brew list'", "cwd": "/work/lamp/sub", "reason": "Look for a tool"}}}
+{"out": {"id": 2, "method": "item/commandExecution/requestApproval", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "b2", "kind": "command", "command": "/bin/zsh -lc 'brew list'", "cwd": "/work/lamp/sub", "reason": "Look for a tool"}}}
+{"in": {"id": 1, "result": {"decision": "accept"}}}
+{"in": {"id": 2, "result": {"decision": "accept"}}}
+{"out": {"id": 3, "method": "item/commandExecution/requestApproval", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "b3", "kind": "command", "command": "/bin/zsh -lc 'brew list'", "cwd": "/work/lamp/sub", "reason": "Look for a tool"}}}
+{"in": {"id": 3, "result": {"decision": "accept"}}}
+{"out": {"method": "item/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "commandExecution", "id": "x3", "command": "/bin/zsh -lc 'git push origin HEAD'", "cwd": "/work/lamp", "commandActions": [{"type": "unknown", "command": "git push origin HEAD"}], "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"id": 4, "method": "item/commandExecution/requestApproval", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "x3", "command": "/bin/zsh -lc 'git push origin HEAD'", "cwd": "/work/lamp", "reason": "May I push?", "availableDecisions": ["accept", "cancel"]}}}
+{"in": {"id": 4, "result": {"decision": "decline"}}}
+{"out": {"method": "serverRequest/resolved", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "requestId": 4}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "commandExecution", "id": "x3", "command": "/bin/zsh -lc 'git push origin HEAD'", "cwd": "/work/lamp", "commandActions": [{"type": "unknown", "command": "git push origin HEAD"}], "status": "declined"}}, "emittedAtMs": 1}}
+{"out": {"method": "item/started", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "fileChange", "id": "x4", "changes": [{"path": "/work/desk/colour.txt", "kind": {"type": "update"}, "diff": ""}], "status": "inProgress"}}, "emittedAtMs": 1}}
+{"out": {"id": 5, "method": "item/fileChange/requestApproval", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "x4", "reason": "Outside the project"}}}
+{"in": {"id": 5, "result": {"decision": "accept"}}}
+{"out": {"id": 6, "method": "item/permissions/requestApproval", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "p", "permissions": {"network": {"enabled": true}, "fileSystem": null}, "reason": "Downloads"}}}
+{"in": {"id": 6, "result": {"permissions": {"network": {"enabled": true}, "fileSystem": null}, "scope": "turn"}}}
+{"out": {"id": 7, "method": "item/tool/requestUserInput", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "itemId": "q", "isBlocking": true, "questions": [{"id": "colour", "header": "Colour", "question": "Which?", "options": [{"label": "Red", "description": ""}]}]}}}
+{"in": {"id": 7, "result": {"answers": {"colour": {"answers": ["Red"]}}}}}
+{"out": {"id": 8, "method": "mcpServer/elicitation/request", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turnId": "t1", "serverName": "desk", "mode": "form", "message": "Allow it?", "requestedSchema": {"type": "object", "properties": {}}}}}
+{"in": {"id": 8, "result": {"action": "decline"}}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "mcpToolCall", "id": "d", "server": "desk", "tool": "move", "status": "failed", "error": {"message": "user rejected MCP tool call"}, "result": null}}, "emittedAtMs": 1}}
+{"out": {"method": "item/agentMessage/delta", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "itemId": "m", "delta": "Teal"}, "emittedAtMs": 1}}
+{"out": {"method": "item/agentMessage/delta", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "itemId": "m", "delta": " now."}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": "Teal now."}}, "emittedAtMs": 1}}
+{"out": {"method": "item/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "item": {"type": "agentMessage", "id": "m", "text": ""}}, "emittedAtMs": 1}}
+{"out": {"method": "turn/completed", "params": {"threadId": "01a00000-0000-7000-8000-000000000001", "turn": {"id": "t1", "status": "completed", "error": null}}, "emittedAtMs": 1}}

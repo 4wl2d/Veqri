@@ -1,0 +1,26 @@
+{
+  "topic": "task:6f1c2d3e-4b5a-4c6d-8e7f-000000000012",
+  "rev": 7,
+  "body": {
+    "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000012",
+    "agent": "codex",
+    "projectId": "6f1c2d3e-4b5a-4c6d-8e7f-000000000021",
+    "project": "orbit-site",
+    "title": "Add a page about delivery",
+    "state": "done",
+    "createdAt": "2026-12-22T06:54:07.12Z",
+    "updatedAt": "2026-12-22T07:05:12.004Z",
+    "endedAt": "2026-12-22T07:05:12.004Z",
+    "log": [
+      {
+        "seq": 9,
+        "at": "2026-12-22T07:05:12.004Z",
+        "kind": "agent",
+        "text": "The page is ready."
+      }
+    ],
+    "waitingRequests": 0,
+    "result": "The delivery page is ready and linked from the menu.",
+    "resultLength": 5210
+  }
+}

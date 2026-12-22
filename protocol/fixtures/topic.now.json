@@ -1,0 +1,59 @@
+{
+  "topic": "now",
+  "rev": 7,
+  "body": {
+    "next": {
+      "id": "google:7f3k2m",
+      "title": "Созвон по релизу «Маяка»",
+      "start": "2026-12-22T15:00:00+03:00",
+      "end": "2026-12-22T15:30:00+03:00",
+      "allDay": false,
+      "place": "Переговорная «Север», ул. Речная, 4",
+      "join": "https://meet.example.com/mayak",
+      "notes": "Взять список проверок.\nРешить про дату выпуска.",
+      "calendar": "Работа",
+      "people": [
+        "Лена Орлова",
+        "Mark Hill"
+      ],
+      "leaveAt": "2026-12-22T14:25:00+03:00",
+      "canEdit": true
+    },
+    "weather": {
+      "temp": -3.5,
+      "text": "снег",
+      "later": "к вечеру −8°",
+      "at": "2026-12-22T07:02:41.905Z"
+    },
+    "phone": {
+      "online": true,
+      "battery": 82,
+      "charging": true
+    },
+    "attention": [
+      {
+        "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000040",
+        "text": "Claude спрашивает · Маяк",
+        "open": {
+          "screen": "agents",
+          "id": "6f1c2d3e-4b5a-4c6d-8e7f-000000000010"
+        }
+      },
+      {
+        "id": "messages",
+        "text": "3 новых сообщения",
+        "open": {
+          "screen": "view",
+          "id": "messages"
+        }
+      },
+      {
+        "id": "calendar",
+        "text": "Нет доступа к календарю",
+        "open": {
+          "screen": "calendar"
+        }
+      }
+    ]
+  }
+}

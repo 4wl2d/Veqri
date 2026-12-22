@@ -1,0 +1,36 @@
+{
+  "topic": "agenda",
+  "rev": 7,
+  "body": {
+    "events": [
+      {
+        "id": "google:7f3k2m",
+        "title": "Созвон по релизу «Маяка»",
+        "start": "2026-12-22T15:00:00+03:00",
+        "end": "2026-12-22T15:30:00+03:00",
+        "allDay": false,
+        "place": "Переговорная «Север», ул. Речная, 4",
+        "join": "https://meet.example.com/mayak",
+        "notes": "Взять список проверок.\nРешить про дату выпуска.",
+        "calendar": "Работа",
+        "people": [
+          "Лена Орлова",
+          "Mark Hill"
+        ],
+        "leaveAt": "2026-12-22T14:25:00+03:00",
+        "canEdit": true
+      },
+      {
+        "id": "google:9d1a0c",
+        "title": "День рождения Тимура",
+        "start": "2026-12-24T00:00:00+03:00",
+        "end": "2026-12-25T00:00:00+03:00",
+        "allDay": true,
+        "canEdit": false
+      }
+    ],
+    "syncedAt": "2026-12-22T07:02:41.905Z",
+    "source": "google",
+    "problem": "Google не отвечает, показываю сохранённое"
+  }
+}

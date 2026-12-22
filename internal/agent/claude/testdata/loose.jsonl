@@ -1,0 +1,2 @@
+{"in": {"type": "control_request", "request_id": "$start", "request": {"subtype": "initialize"}}}
+{"out": {"type": "control_response", "response": {"subtype": "success", "request_id": "$start", "response": {"output_style": "default", "claude_code_version": "2.1.311", "current_permission_mode": "bypassPermissions", "session_state": "idle"}}, "pending_permission_requests": []}}
